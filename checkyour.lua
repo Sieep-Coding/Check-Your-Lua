@@ -43,7 +43,7 @@ local color_codes = {
   cyan    = ESC .. '[36m',
 }
 
--- UTF-8 bullet used in quiet mode
+-- UTF-8 bullet
 local QUIET_DOT = string.char(226, 151, 143)
 
 
@@ -106,7 +106,7 @@ local cyl = {
   seconds        = os.clock,
 }
 
--- Color proxy: returns empty string when colors disabled
+--returns empty string when colors disabled
 local colors = setmetatable({}, {
   __index = function(_, key)
     return cyl.color and color_codes[key] or ''
@@ -253,7 +253,7 @@ function cyl.it(name, func, enabled)
     total_failures = total_failures + 1
   end
 
-  -- Output
+  --Output
   if not cyl.quiet then
     iw(success and colors.green or colors.red,
       success and '[PASS] ' or '[FAIL] ', colors.reset)
@@ -272,7 +272,7 @@ function cyl.it(name, func, enabled)
     end
   end
 
-  -- Error detail
+  --Error detail
   if err and cyl.show_error then
     if color_codes.blue ~= '' then
       local ef, el, em, rest = err:match('^([^:\n]+):(%d+): ([^\n]+)(.*)')
@@ -292,7 +292,7 @@ function cyl.it(name, func, enabled)
     cyl.exit()
   end
 
-  -- After hooks
+  --After hooks
   for _, levelafters in pairs(afters) do
     for _, fn in ipairs(levelafters) do fn(name) end
   end
@@ -558,8 +558,6 @@ function expect.near(a, b, delta)
   end
 end
 
--- ── NEW: table / string contains ─────────────────────────────────────────────
-
 ---Assert that table `t` contains value `v` (linear search by equality).
 ---Also works for substrings: if `t` is a string, checks plain substring.
 ---@param t any  table or string
@@ -598,8 +596,6 @@ function expect.not_contains(t, v)
   end
 end
 
--- ── NEW: length assertion ─────────────────────────────────────────────────────
-
 ---Assert that `#v == n`.
 ---@param v any  table or string
 ---@param n number
@@ -610,10 +606,6 @@ function expect.length(v, n)
       'expected length %d, got %d', n, actual), 2)
   end
 end
-
--- ────────────────────────────────────────────────────────────────────────────
--- Module export
--- ────────────────────────────────────────────────────────────────────────────
 
 return cyl
 
