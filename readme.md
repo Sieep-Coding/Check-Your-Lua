@@ -1,8 +1,8 @@
 ## Check Your Lua Quick Reference
 
-[Online Documentation](https://learn-lua-with-tests.vercel.app/reference/quick-reference/)
+[Read The Quick Reference Guide](https://learn-lua-with-tests.vercel.app/reference/quick-reference/)
 
-A concise, single-page guide to using the minimal Check Your Lua (CYL) framework.
+[Check Your Lua](https://github.com/Sieep-Coding/Check-Your-Lua/) is a single-file Lua unit testing framework. Portable and easy to run. Available on [Luarocks.](https://learn-lua-with-tests.vercel.app/getting-started-with-lua/setup-check-your-lua/)
 
 
 ## Installation & Setup
