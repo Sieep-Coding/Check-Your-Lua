@@ -1,16 +1,16 @@
 package = "checkyour"
-version = "1.0.0-1"
+version = "1.1.0-1"
 
 source = {
    url = "git+https://github.com/sieep-coding/Check-Your-Lua.git",
-   tag = "main"
+   tag = "v1.1.0"
 }
 
 description = {
    summary = "A minimal Lua Testing Framework",
    detailed = [[
-      Check Your Lua is a single-file testing framework 
-      with zero dependencies. It supports modern testing paradigms 
+      Check Your Lua is a single-file testing framework
+      with zero dependencies. It supports modern testing paradigms
       like describe/it blocks alongside rich assertion libraries.
    ]],
    homepage = "https://github.com/sieep-coding/Check-Your-Lua",

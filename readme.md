@@ -83,11 +83,16 @@ end, false)
 | `expect.falsy(v)` | Passes if `v` is `nil` or `false`. |
 | `expect.equal(a, b)` | Asserts deep structural equality (handles nested tables). |
 | `expect.not_equal(a, b)` | Asserts that `a` and `b` structurally differ. |
+| `expect.gte(a, b)` | Greater than or equal assertion. It passes when a is greater than or equal to b. |
+| `expect.gt(a, b)` | Strict greater than assertion. It passes when a is greater than b. |
+| `expect.lte(a, b)` | Less than or equal assertion. It passes when a is less than or equal to b. |
+| `expect.lt(a, b)` | Strict less than assertion. It passes when a is less than b. |
 | `expect.type(v, t)` | Checks type matches string `t` (e.g., `"table"`, `"number"`). |
 | `expect.near(a, b, d)` | Asserts numbers `a` and `b` are within delta `d` (floats). |
 | `expect.contains(t, v)` | Checks if array `t` contains value `v`, or substring if `t` is a string. |
 | `expect.length(v, n)` | Asserts that `#v == n` for strings or sequences. |
-| `expect.fail(func, [msg])` | Passes if calling `func` throws an error (optional substring match). |
+| `expect.raises()` | Asserts that `func` raises an error, optionally checking that the error message contains `expected.` |
+| `expect.fail(func, [msg])` | Alias for `expect.raises()`. |
 | `expect.not_fail(func)` | Passes if calling `func` executes cleanly. |
 
 ---

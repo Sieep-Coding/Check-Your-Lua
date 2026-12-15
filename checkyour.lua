@@ -2,7 +2,7 @@
 CHECK YOUR LUA - Minimal Lua Testing Framework
 Nick Stambaugh - nickstambaugh@proton.me
 https://github.com/sieep-coding/Check-Your-Lua
-https://nickstambaugh.dev
+https://nickstambaugh.com
 
 Public Domain (Unlicense) - See bottom for details.
 
@@ -24,12 +24,12 @@ USAGE:
 ]]
 
 
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 
 local log = {}
-function log.info(m)  print('[INFO] '  .. tostring(m)) end
-function log.error(m) print('[ERROR] ' .. tostring(m)) end
+function log.info(m) print('[INFO] ' .. tostring(m)) end
 
+function log.error(m) print('[ERROR] ' .. tostring(m)) end
 
 local ESC = string.char(27)
 local color_codes = {
@@ -73,7 +73,7 @@ end
 
 local function getboolenv(name, default)
   local v = os.getenv(name)
-  if v == 'true'  then return true  end
+  if v == 'true' then return true end
   if v == 'false' then return false end
   return default
 end
@@ -96,12 +96,12 @@ local cyl_start       = os.clock()
 
 local cyl = {
   version        = VERSION,
-  color          = getboolenv('CYL_COLOR',          true),
-  quiet          = getboolenv('CYL_QUIET',           false),
-  show_traceback = getboolenv('CYL_SHOW_TRACEBACK',  true),
-  show_error     = getboolenv('CYL_SHOW_ERROR',      true),
-  stop_on_fail   = getboolenv('CYL_STOP_ON_FAIL',    false),
-  utf8term       = getboolenv('CYL_UTF8TERM',        is_utf8term()),
+  color          = getboolenv('CYL_COLOR', true),
+  quiet          = getboolenv('CYL_QUIET', false),
+  show_traceback = getboolenv('CYL_SHOW_TRACEBACK', true),
+  show_error     = getboolenv('CYL_SHOW_ERROR', true),
+  stop_on_fail   = getboolenv('CYL_STOP_ON_FAIL', false),
+  utf8term       = getboolenv('CYL_UTF8TERM', is_utf8term()),
   filter         = os.getenv('CYL_FILTER') or '',
   seconds        = os.clock,
 }
@@ -112,7 +112,7 @@ local colors = setmetatable({}, {
     return cyl.color and color_codes[key] or ''
   end
 })
-cyl.color = colors   -- expose for tests that inspect it
+cyl.color = colors -- expose for tests that inspect it
 
 
 ---Parse command-line arguments from `arg` (or a custom table).
@@ -140,7 +140,6 @@ function cyl.parseargs(arg_table)
     end
   end
 end
-
 
 local function error_handler(err)
   return debug.traceback(tostring(err), 2)
@@ -189,15 +188,15 @@ function cyl.describe(name, func)
   func()
   afters[level]  = nil
   befores[level] = nil
-  level = level - 1
+  level          = level - 1
 
   if level == 0 and not cyl.quiet and (successes > 0 or failures > 0) then
     local iw = io.write
     iw(failures == 0 and colors.green or colors.red, '[====] ',
       colors.magenta, name, colors.reset, ' | ',
       colors.green, successes, colors.reset, ' passed / ')
-    if skipped  > 0 then iw(colors.yellow, skipped,  colors.reset, ' skipped / ') end
-    if failures > 0 then iw(colors.red,    failures, colors.reset, ' failed / ')  end
+    if skipped > 0 then iw(colors.yellow, skipped, colors.reset, ' skipped / ') end
+    if failures > 0 then iw(colors.red, failures, colors.reset, ' failed / ') end
     iw(colors.bright, string.format('%.6f', cyl.seconds() - start), colors.reset, 's\n')
   end
 end
@@ -231,8 +230,8 @@ function cyl.it(name, func, enabled)
   end
 
   -- Before hooks
-  for _, levelbefores in pairs(befores) do
-    for _, fn in ipairs(levelbefores) do fn(name) end
+  for i = 0, level do
+    for _, fn in ipairs(befores[i] or {}) do fn(name) end
   end
 
   -- Run
@@ -293,8 +292,8 @@ function cyl.it(name, func, enabled)
   end
 
   --After hooks
-  for _, levelafters in pairs(afters) do
-    for _, fn in ipairs(levelafters) do fn(name) end
+  for i = level, 0, -1 do
+    for _, fn in ipairs(afters[i] or {}) do fn(name) end
   end
 
   last_succeeded = success
@@ -318,7 +317,9 @@ function cyl.cleanbefores(func)
   local lb = befores[level]
   if not lb then return end
   for i, fn in ipairs(lb) do
-    if fn == func then table.remove(lb, i); return end
+    if fn == func then
+      table.remove(lb, i); return
+    end
   end
 end
 
@@ -326,7 +327,9 @@ function cyl.cleanafter(func)
   local la = afters[level]
   if not la then return end
   for i, fn in ipairs(la) do
-    if fn == func then table.remove(la, i); return end
+    if fn == func then
+      table.remove(la, i); return
+    end
   end
 end
 
@@ -335,9 +338,9 @@ function cyl.report()
   local now     = cyl.seconds()
   local elapsed = now - (cyl_start or now)
   io.write(
-    colors.green,  total_successes, colors.reset, ' passed / ',
-    colors.yellow, total_skipped,   colors.reset, ' skipped / ',
-    colors.red,    total_failures,  colors.reset, ' failed / ',
+    colors.green, total_successes, colors.reset, ' passed / ',
+    colors.yellow, total_skipped, colors.reset, ' skipped / ',
+    colors.red, total_failures, colors.reset, ' failed / ',
     colors.bright, string.format('%.6f', elapsed), colors.reset, 's\n'
   )
   io.flush()
@@ -420,12 +423,19 @@ function expect.strict_eq(t1, t2, name)
     name, expect.tohstring(t2), expect.tohstring(t1))
 end
 
+---Optionally, you can use the alias `expect.fail`
+---instead of `expect.raises` to assert that a function raises an error.
+---@param func function
+---@param expected string|nil
+function expect.fail(func, expected)
+  expect.raises(func, expected)
+end
 
 ---Assert that calling `func` raises an error.
 ---Optionally assert the error message contains `expected`.
 ---@param func function
 ---@param expected string|nil
-function expect.fail(func, expected)
+function expect.raises(func, expected)
   local ok, err = pcall(func)
   if ok then
     error('expected function to raise an error, but it succeeded', 2)
@@ -446,6 +456,58 @@ function expect.not_fail(func)
     error('expected function to succeed, got error:\n' ..
       expect.tohstring(err), 2)
   end
+end
+
+---Greater than or equal assertion.
+---@param a number
+---@param b number
+function expect.gte(a, b)
+  if type(a) ~= 'number' or type(b) ~= 'number' then
+    error('expect.gte: both arguments must be numbers', 2)
+  end
+  if a < b then
+    error(string.format('expected %s >= %s', expect.tohstring(a), expect.tohstring(b)), 2)
+  end
+  if a >= b then return end
+end
+
+---Strict greater than assertion.
+---@param a number
+---@param b number
+function expect.gt(a, b)
+  if type(a) ~= 'number' or type(b) ~= 'number' then
+    error('expect.gt: both arguments must be numbers', 2)
+  end
+  if a <= b then
+    error(string.format('expected %s > %s', expect.tohstring(a), expect.tohstring(b)), 2)
+  end
+  if a > b then return end
+end
+
+---Less than or equal assertion.
+---@param a number
+---@param b number
+function expect.lte(a, b)
+  if type(a) ~= 'number' or type(b) ~= 'number' then
+    error('expect.lte: both arguments must be numbers', 2)
+  end
+  if a > b then
+    error(string.format('expected %s <= %s', expect.tohstring(a), expect.tohstring(b)), 2)
+  end
+  if a <= b then return end
+end
+
+---Strict less than assertion.
+---@param a number
+---@param b number
+function expect.lt(a, b)
+  if type(a) ~= 'number' or type(b) ~= 'number' then
+    error('expect.lt: both arguments must be numbers', 2)
+  end
+  if a >= b then
+    error(string.format('expected %s < %s', expect.tohstring(a), expect.tohstring(b)), 2)
+  end
+  if a < b then return end
 end
 
 ---Assert that `v` is not nil.
@@ -498,7 +560,6 @@ function expect.not_equal(v1, v2)
   end
 end
 
-
 ---Assert that `v` is of the given Lua type string.
 ---@param v    any
 ---@param expected_type string  e.g. "number", "string", "table", "boolean"
@@ -510,7 +571,6 @@ function expect.type(v, expected_type)
       expected_type, got, expect.tohstring(v)), 2)
   end
 end
-
 
 ---Assert that string `s` matches the Lua pattern `pattern`.
 ---@param s       string
@@ -539,7 +599,6 @@ function expect.not_matches(s, pattern)
       pattern, expect.tohstring(s)), 2)
   end
 end
-
 
 ---Assert that two numbers are within `delta` of each other.
 ---Useful for floating-point comparisons.
