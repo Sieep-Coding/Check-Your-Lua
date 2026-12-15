@@ -1,41 +1,31 @@
-LUA = lua
-LUACOV = luacov
-LUALCOV = $(LUA) -lluacov
+# Test targets for Check Your Lua projects.
+#
+# Override any setting on the command line:
+#   make test ARGS='--filter="user" --stop-on-fail'
+#   make coverage TESTS="spec/*_spec.lua" LUA=lua5.4
 
-# Run tests
-.PHONY: test
+LUA    ?= lua
+LUACOV ?= luacov
+TESTS  ?= tests.lua
+ARGS   ?=
+
+.PHONY: test coverage clean
+
+# Run every test file, then fail if any of them failed
 test:
-	CYL_TEST_SKIP_FAIL=true $(LUA) tests.lua
+	@status=0; for file in $(TESTS); do \
+		$(LUA) "$$file" $(ARGS) || status=1; \
+	done; exit $$status
 
-# Run coverage
-.PHONY: coverage
+# Same, with LuaCov; the report is printed even when tests fail
 coverage:
-	rm -f luacov.stats.out
-	$(LUA) -lluacov tests.lua
-	CYL_QUIET=true $(LUALCOV) tests.lua
-	CYL_COLOR=false $(LUALCOV) tests.lua
-	CYL_SHOW_TRACEBACK=false $(LUALCOV) tests.lua
-	CYL_SHOW_ERROR=false $(LUALCOV) tests.lua
-	CYL_STOP_ON_FAIL=true $(LUALCOV) tests.lua || true
-	CYL_QUIET=true CYL_STOP_ON_FAIL=true $(LUALCOV) tests.lua || true
-	CYL_FILTER="nested" CYL_TEST_SKIP_FAIL=true $(LUALCOV) tests.lua
-	CYL_TEST_SKIP_FAIL=true $(LUALCOV) tests.lua
-	CYL_TEST_SKIP_FAIL=true CYL_QUIET=true $(LUALCOV) tests.lua
+	@rm -f luacov.stats.out luacov.report.out
+	@status=0; for file in $(TESTS); do \
+		$(LUA) -lluacov "$$file" $(ARGS) || status=1; \
+	done; \
+	$(LUACOV) || exit 1; \
+	sed -n '/^Summary$$/,$$p' luacov.report.out; \
+	exit $$status
 
-	$(LUALCOV) tests.lua --quiet
-	$(LUALCOV) tests.lua --no-color
-	$(LUALCOV) tests.lua --no-show-traceback
-	$(LUALCOV) tests.lua --no-show-error
-	$(LUALCOV) tests.lua --stop-on-fail || true
-	$(LUALCOV) tests.lua --quiet --stop-on-fail || true
-	$(LUALCOV) tests.lua --filter="nested" --test-skip-fail
-	CYL_TEST_SKIP_FAIL=true $(LUALCOV) tests.lua
-	CYL_TEST_SKIP_FAIL=true $(LUALCOV) tests.lua --quiet
-
-	$(LUACOV)
-	tail -n 6 luacov.report.out
-
-# Clean target
-.PHONY: clean
 clean:
-	rm -f *.out
+	rm -f luacov.stats.out luacov.report.out

@@ -1,63 +1,67 @@
 #!/bin/sh
+# Test runner for Check Your Lua projects.
+#
+# Settings (environment variables):
+#   LUA     Lua interpreter            (default: lua)
+#   LUACOV  LuaCov report generator    (default: luacov)
+#   TESTS   test files or globs        (default: tests.lua)
+#
+# Examples:
+#   ./run.sh test
+#   ./run.sh test --filter="user" --stop-on-fail
+#   TESTS="spec/*_spec.lua" LUA=lua5.4 ./run.sh coverage
 
-set -e
+set -eu
 
-LUA="lua"
-LUACOV="luacov"
-LUALCOV="$LUA -lluacov"
-TEST_FILE="tests.lua"
+LUA="${LUA:-lua}"
+LUACOV="${LUACOV:-luacov}"
+TESTS="${TESTS:-tests.lua}"
+
+usage() {
+    echo "Usage: $0 {test|coverage|clean|help} [test flags...]"
+}
+
+# run_each "<interpreter options>" [test flags...]
+# Runs every test file, then fails if any of them failed.
+run_each() {
+    options=$1
+    shift
+    status=0
+    for file in $TESTS; do
+        $LUA $options "$file" "$@" || status=1
+    done
+    return "$status"
+}
 
 run_tests() {
     echo "Running tests..."
-    CYL_TEST_SKIP_FAIL=true $LUA $TEST_FILE
+    run_each "" "$@"
 }
 
 run_coverage() {
     echo "Running coverage..."
-    rm -f luacov.stats.out
+    rm -f luacov.stats.out luacov.report.out
 
-    $LUA -lluacov $TEST_FILE
-
-    CYL_QUIET=true $LUALCOV $TEST_FILE
-    CYL_COLOR=false $LUALCOV $TEST_FILE
-    CYL_SHOW_TRACEBACK=false $LUALCOV $TEST_FILE
-    CYL_SHOW_ERROR=false $LUALCOV $TEST_FILE
-    CYL_STOP_ON_FAIL=true $LUALCOV $TEST_FILE || true
-    CYL_QUIET=true CYL_STOP_ON_FAIL=true $LUALCOV $TEST_FILE || true
-    CYL_FILTER="nested" CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE
-    CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE
-    CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE --quiet
-    CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE --no-color
-    CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE --no-show-traceback
-    CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE --no-show-error
-    CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE --stop-on-fail || true
-    CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE --quiet --stop-on-fail || true
-    CYL_FILTER="nested" CYL_TEST_SKIP_FAIL=true $LUALCOV $TEST_FILE
+    result=0
+    run_each "-lluacov" "$@" || result=1
 
     $LUACOV
-    tail -n 6 luacov.report.out
+    sed -n "/^Summary\$/,\$p" luacov.report.out
+    return "$result"
 }
 
 clean() {
     echo "Cleaning up..."
-    rm -f *.out
+    rm -f luacov.stats.out luacov.report.out
 }
 
-case "$1" in
-    test)
-        run_tests
-        ;;
-    coverage)
-        run_coverage
-        ;;
-    clean)
-        clean
-        ;;
-    help)
-        echo "Usage: $0 {test|coverage|clean|help}"
-        ;;
-    *)
-        echo "Invalid command. Use 'help' for usage."
-        exit 1
-        ;;
+command="${1:-}"
+[ $# -gt 0 ] && shift
+
+case "$command" in
+    test)     run_tests "$@" ;;
+    coverage) run_coverage "$@" ;;
+    clean)    clean ;;
+    help)     usage ;;
+    *)        usage; exit 1 ;;
 esac
