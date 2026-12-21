@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 - 2026-12-21
+
+- Add once-per-suite `before_all()` and `after_all()` hooks with nested ordering and cleanup after setup failures.
+- Add callable `it.skip()` / `it.only()` controls, skip reasons, and focus-aware filtering while preserving legacy `it(name, fn, enabled)` calls.
+- Add `expect.same()`, `expect.empty()`, `expect.one_of()`, and inheritance-aware `expect.instance_of()` assertions; include expected/actual table snapshots for equality failures.
+- Register then run tests at `report()` time to support focus, listing, and deterministic seeded ordering. Capture per-test duration and emit optional JSON reports.
+- Add `--verbose`, `--list`, `--fail-fast`, `--seed=N`, and `--json` CLI/environment controls.
+- Add runner control regression checks and include them in the default Make and shell test runners.
+
 ## 1.2.0 - 2026-12-21
 
 - Add `cyl.inline_data(...)` and `cyl.theory(name, callback, ...)` for independent, parameterized test cases.

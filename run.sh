@@ -4,7 +4,7 @@
 # Settings (environment variables):
 #   LUA     Lua interpreter            (default: lua)
 #   LUACOV  LuaCov report generator    (default: luacov)
-#   TESTS   test files or globs        (default: tests.lua)
+#   TESTS   test files or globs        (default: tests.lua tests/controls.lua)
 #
 # Examples:
 #   ./run.sh test
@@ -15,7 +15,7 @@ set -eu
 
 LUA="${LUA:-lua}"
 LUACOV="${LUACOV:-luacov}"
-TESTS="${TESTS:-tests.lua}"
+TESTS="${TESTS:-tests.lua tests/controls.lua}"
 
 usage() {
     echo "Usage: $0 {test|coverage|clean|help} [test flags...]"

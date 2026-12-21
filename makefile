@@ -6,7 +6,7 @@
 
 LUA    ?= lua
 LUACOV ?= luacov
-TESTS  ?= tests.lua
+TESTS  ?= tests.lua tests/controls.lua
 ARGS   ?=
 
 .PHONY: test coverage clean

@@ -23,13 +23,14 @@ describe("hooks", function()
 
     it("before sets flag", function()
         assert(flag)
+        expect.equal(order[#order], "before")
     end)
 
     assert(not flag)
 
     it("after resets flag between tests", function()
         assert(flag)
-        expect.truthy(#order >= 2)
+        expect.equal(order[#order], "before")
     end)
 end)
 
@@ -309,22 +310,20 @@ end)
 describe("cleanbefores and cleanafter", function()
     local calls = {}
 
-    local function hook()
-        table.insert(calls, "hook")
+    local function hook(name)
+        calls[name] = true
     end
 
     cyl.before(hook)
 
     it("hook fires before this test", function()
-        expect.truthy(#calls >= 1)
+        expect.truthy(calls["hook fires before this test"])
     end)
 
     cyl.cleanbefores(hook)
 
-    local before_count = #calls
-
     it("hook is removed after cleanbefores", function()
-        expect.equal(#calls, before_count)
+        expect.not_exist(calls["hook is removed after cleanbefores"])
     end)
 end)
 
@@ -424,10 +423,41 @@ describe("assertion edge cases", function()
     end)
 end)
 
+-- Suite lifecycle hooks
+describe("before_all and after_all", function()
+    local outer_before, outer_after = 0, 0
+    local inner_before, inner_after = 0, 0
+
+    cyl.before_all(function() outer_before = outer_before + 1 end)
+    cyl.after_all(function() outer_after = outer_after + 1 end)
+
+    it("runs outer before_all once", function()
+        expect.equal(outer_before, 1)
+        expect.equal(outer_after, 0)
+    end)
+
+    describe("nested suite", function()
+        cyl.before_all(function() inner_before = inner_before + 1 end)
+        cyl.after_all(function() inner_after = inner_after + 1 end)
+
+        it("runs nested hooks once", function()
+            expect.equal(outer_before, 1)
+            expect.equal(inner_before, 1)
+            expect.equal(inner_after, 0)
+        end)
+    end)
+
+    it("runs parent teardown after its tests", function()
+        expect.equal(outer_before, 1)
+        expect.equal(outer_after, 0)
+    end)
+end)
+
 -- Version
 describe("version", function()
-    it("cyl.version is a semver string", function()
+    it("cyl.version is the current semver string", function()
         expect.type(cyl.version, "string")
+        expect.equal(cyl.version, "1.3.0")
         expect.matches(cyl.version, "^%d+%.%d+%.%d+$")
     end)
 end)

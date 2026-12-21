@@ -1,17 +1,19 @@
 ## Check Your Lua Quick Reference
 
-**Latest version: 1.2.0** · Requires Lua 5.1 or newer · No dependencies
+**Latest version: 1.3.0** · Supports Lua 5.1–5.4 and LuaJIT · No dependencies
 
 [Read the Full Guide](https://learn-lua-with-tests.vercel.app/check-your-lua/overview/) · [Quick Reference](https://learn-lua-with-tests.vercel.app/reference/quick-reference/)
 
 [Check Your Lua](https://github.com/Sieep-Coding/Check-Your-Lua/) is a single-file Lua unit testing framework. Portable and easy to run. Available on [Luarocks.](https://learn-lua-with-tests.vercel.app/getting-started-with-lua/setup-check-your-lua/)
 
 
-## What's New in 1.2.0
+## What's New in 1.3.0
 
-* **Parameterized tests:** use `cyl.theory()` and `cyl.inline_data()` to run and report each data row independently.
-* **Reliability fixes:** teardown hooks run even when setup or a test fails; cyclic table equality no longer recurses forever; NaN is rejected by numeric assertions; CLI/environment color options work.
-* Invalid filters and theory attributes produce useful failures instead of aborting the whole run.
+* **Suite lifecycle:** `before_all()` and `after_all()` run once around selected tests in each nested `describe()` block.
+* **Test controls:** `it.skip()` supports a reason; `it.only()` focuses the run while respecting filters.
+* **New assertions:** `same`, `empty`, `one_of`, and `instance_of`, with expected/actual table snapshots for equality failures.
+* **Runner options:** per-test durations, `--verbose`, `--list`, `--fail-fast`, reproducible `--seed=N`, and `--json` reports.
+* Existing `it(name, fn, enabled)`, per-test hooks, and parameterized tests remain supported.
 
 ---
 
@@ -37,7 +39,14 @@ cyl.report()
 cyl.exit() -- Returns 0 if pass, 1 if fail
 ```
 
-Run tests using the standard interpreter:
+`describe()` and `it()` register tests; execution starts at `cyl.report()` (or `cyl.exit()`). This lets the runner apply focus, filters, listing, and seeded ordering to the complete test tree.
+
+Run the complete test suite, including isolated runner-control regressions, with:
+```bash
+make test
+```
+
+Run a single test file directly with:
 ```bash
 lua tests.lua
 ```
@@ -92,17 +101,27 @@ Hooks also apply to nested `describe()` blocks, and run in this order:
 2. The test
 3. `after` hooks, from the innermost block to the outermost
 
-Hooks in the same block run in the order they were registered. Each hook receives the test name as its argument.
+Per-test hooks in the same block run in registration order. Each receives the test name. Teardown hooks still run after setup or test failures.
 
-Use `cyl.cleanbefores(fn)` or `cyl.cleanafter(fn)` to remove a hook from the current block. Pass the same function you registered.
-
-### Skipping Tests
-Pass `false` as the third argument to `it()` to skip execution temporarily.
+`cyl.before_all(fn)` and `cyl.after_all(fn)` run once per selected suite, outer-to-inner for setup and inner-to-outer for teardown. If a `before_all` hook fails, its suite's tests are reported as skipped, and that suite's `after_all` cleanup still runs. Hook failures are reported independently.
 
 ```lua
-it("wip feature", function()
-  expect.equal(1, 2)
-end, false)
+describe("database suite", function()
+  local db
+  cyl.before_all(function() db = connect_db() end)
+  cyl.after_all(function() db:close() end)
+  it("queries records", function() expect.exist(db) end)
+end)
+```
+
+Use `cyl.cleanbefores(fn)` or `cyl.cleanafter(fn)` to remove a per-test hook from the current block. Pass the same function you registered.
+
+### Skipping and Focusing Tests
+`it.skip(name, fn, reason)` skips a test and reports its optional reason. The existing `it(name, fn, false)` form remains supported. `it.only(name, fn)` runs focused tests instead of ordinary tests; filters still apply, and non-focused matching tests are reported as skipped.
+
+```lua
+it.skip("waiting on upstream", function() end, "upstream fix is pending")
+it.only("critical regression", function() expect.truthy(fix_is_present()) end)
 ```
 
 ---
@@ -117,6 +136,10 @@ end, false)
 | `expect.falsy(v)` | Passes if `v` is `nil` or `false`. |
 | `expect.equal(actual, expected)` | Asserts deep structural equality, including matching metatables. |
 | `expect.not_equal(a, b)` | Asserts that `a` and `b` structurally differ. |
+| `expect.same(a, b)` | Asserts raw/reference equality (`rawequal`). |
+| `expect.empty(v)` | Asserts that a string is empty or a table has no keys. |
+| `expect.one_of(v, choices)` | Asserts structural equality with one value in a sequence. |
+| `expect.instance_of(v, class)` | Checks a table/userdata metatable class, including table-based inheritance. |
 | `expect.gte(a, b)` | Greater than or equal assertion. It passes when a is greater than or equal to b. |
 | `expect.gt(a, b)` | Strict greater than assertion. It passes when a is greater than b. |
 | `expect.lte(a, b)` | Less than or equal assertion. It passes when a is less than or equal to b. |
@@ -142,24 +165,30 @@ Pass configuration switches via environment variables or command-line flags. Fla
 
 | Environment Variable | CLI Flag | Description |
 | :--- | :--- | :--- |
-| `CYL_QUIET=true` | `--quiet` | Compact output: a dot per passing or skipped test, full details for failures. |
-| `CYL_STOP_ON_FAIL=true` | `--stop-on-fail` | Aborts the run on the first failure. |
-| `CYL_FILTER="pattern"` | `--filter="pattern"` | Runs only tests whose full name matches the Lua pattern. |
+| `CYL_QUIET=true` | `--quiet` | Compact output: a dot per passing test; failures and skips remain detailed. |
+| `CYL_VERBOSE=true` | `--verbose` | Prints every test and its duration, even in quiet mode. |
+| `CYL_LIST=true` | `--list` | Lists selected tests without running hooks or test callbacks. |
+| `CYL_FAIL_FAST=true` | `--fail-fast` | Stops after the first failure, runs teardown hooks, and reports remaining cases as skipped. |
+| `CYL_STOP_ON_FAIL=true` | `--stop-on-fail` | Backward-compatible alias for fail-fast. |
+| `CYL_FILTER="pattern"` | `--filter="pattern"` | Runs/lists only tests whose full name matches the Lua pattern. |
+| `CYL_SEED=123` | `--seed=123` | Reproducibly shuffles tests within each suite using a private PRNG. |
+| `CYL_JSON=true` | `--json` | Writes one JSON object with summary, statuses, durations, reasons, and errors. |
 | `CYL_SHOW_TRACEBACK=false` | `--no-show-traceback` | Suppresses tracebacks on failures. |
 | `CYL_SHOW_ERROR=false` | `--no-show-error` | Suppresses error messages on failures. |
 | `CYL_UTF8TERM=false` | `--no-utf8term` | Uses `o` instead of `●` in quiet mode. |
 | `CYL_COLOR=false` | `--color`, `--no-color` | Enables or disables ANSI color output. |
 
 ```bash
-# Examples:
-CYL_QUIET=true lua tests.lua
-lua tests.lua --filter="user" --stop-on-fail
+lua tests.lua --list
+lua tests.lua --filter="user" --seed=123 --verbose
+lua tests.lua --fail-fast
+lua tests.lua --json > test-results.json
 ```
 
-To turn off colors, set `cyl.color = false` in your test file.
+A seeded run preserves the same ordering for a fixed registered test tree and seed; it does not call `math.randomseed()` or change global random state. To turn off colors, set `cyl.color = false`.
 
 ---
 
 ## Compatibility Notes
 
-The package supports Lua 5.1 and newer and has no runtime dependencies. Lua 5.1 does not expose a function's fixed parameter count through `debug.getinfo`; on that runtime, argument mismatches are reported when the callback itself detects them rather than by preflight validation.
+The package has no runtime dependencies and supports Lua 5.1–5.4 and LuaJIT. Lua 5.1 does not expose a function's fixed parameter count through `debug.getinfo`; on that runtime, parameterized argument-count mismatches are reported when the callback itself detects them rather than by preflight validation.
