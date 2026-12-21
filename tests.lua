@@ -328,6 +328,102 @@ describe("cleanbefores and cleanafter", function()
     end)
 end)
 
+-- Parameterized tests
+describe("theory and inline_data", function()
+    it("runs each row independently with mixed and nil arguments", function()
+        local original_it = cyl.it
+        local cases = {}
+        cyl.it = function(name, callback, enabled)
+            cases[#cases + 1] = {name = name, callback = callback, enabled = enabled}
+        end
+
+        cyl.theory("preserves arguments", function(a, b, expected)
+            expect.equal(a, expected)
+            expect.equal(b, nil)
+        end,
+            cyl.inline_data("text", nil, "text"),
+            cyl.inline_data(false, nil, false),
+            cyl.inline_data({value = 1}, nil, {value = 1}))
+
+        cyl.theory("accepts zero arguments", function()
+            expect.truthy(true)
+        end, cyl.inline_data())
+
+        cyl.it = original_it
+        expect.equal(#cases, 4)
+        expect.matches(cases[1].name, "case 1")
+        expect.matches(cases[1].name, '"text"')
+        for _, case in ipairs(cases) do
+            local ok, err = pcall(case.callback)
+            expect.truthy(ok, tostring(err))
+        end
+    end)
+
+    it("reports malformed attributes and argument mismatches clearly", function()
+        local original_it = cyl.it
+        local cases = {}
+        cyl.it = function(name, callback)
+            cases[#cases + 1] = {name = name, callback = callback}
+        end
+
+        cyl.theory("invalid row", function() end, {})
+        cyl.theory("wrong arity", function(a, b)
+            if b == nil then error("argument count mismatch: missing second argument") end
+        end, cyl.inline_data(1))
+        cyl.theory("empty rows", function() end)
+        cyl.it = original_it
+
+        expect.equal(#cases, 3)
+        local ok, err = pcall(cases[1].callback)
+        expect.falsy(ok)
+        expect.matches(tostring(err), "invalid theory attribute")
+        ok, err = pcall(cases[2].callback)
+        expect.falsy(ok)
+        expect.matches(tostring(err), "argument count mismatch")
+        ok, err = pcall(cases[3].callback)
+        expect.falsy(ok)
+        expect.matches(tostring(err), "requires at least one")
+    end)
+
+    it("validates test definitions and hooks", function()
+        expect.raises(function() cyl.theory("name", false) end, "callback must be a function")
+        expect.raises(function() cyl.theory(false, function() end) end, "name must be a string")
+        expect.raises(function() cyl.before(false) end, "callback must be a function")
+        expect.raises(function() cyl.after(false) end, "callback must be a function")
+    end)
+
+    it("preserves and toggles the color setting", function()
+        local original = cyl.color
+        expect.raises(function() cyl.parseargs("not an argument array") end, "array-like table")
+        cyl.parseargs({"--no-color"})
+        expect.falsy(cyl.color)
+        cyl.parseargs({"--color"})
+        expect.truthy(cyl.color)
+        cyl.color = original
+    end)
+end)
+
+-- Assertion edge cases
+describe("assertion edge cases", function()
+    it("compares cyclic tables without recursing forever", function()
+        local left, right = {}, {}
+        left.self = left
+        right.self = right
+        expect.equal(left, right)
+        right.value = true
+        expect.not_equal(left, right)
+    end)
+
+    it("rejects NaN, invalid near deltas, and invalid lengths", function()
+        local nan = 0 / 0
+        expect.raises(function() expect.gt(nan, 1) end, "NaN")
+        expect.raises(function() expect.near(1, 1, -1) end, "delta")
+        expect.raises(function() expect.near(math.huge, math.huge) end, "finite")
+        expect.raises(function() expect.length({}, -1) end, "non-negative integer")
+        expect.raises(function() expect.length(false, 0) end, "table or string")
+    end)
+end)
+
 -- Version
 describe("version", function()
     it("cyl.version is a semver string", function()

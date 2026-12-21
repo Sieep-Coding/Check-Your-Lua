@@ -4,7 +4,7 @@ Nick Stambaugh - nickstambaugh@proton.me
 https://github.com/sieep-coding/Check-Your-Lua
 https://nickstambaugh.com
 
-Public Domain (MIT) - See bottom for details.
+MIT License - See bottom for details.
 
 INSTALL via LuaRocks:
   luarocks install checkyour
@@ -24,12 +24,7 @@ USAGE:
 ]]
 
 
-local VERSION = "1.1.0"
-
-local log = {}
-function log.info(m) print('[INFO] ' .. tostring(m)) end
-
-function log.error(m) print('[ERROR] ' .. tostring(m)) end
+local VERSION = "1.2.0"
 
 local ESC = string.char(27)
 local color_codes = {
@@ -48,18 +43,14 @@ local QUIET_DOT = string.char(226, 151, 143)
 
 
 local function is_utf8term()
-  local lang = os.getenv('LANG') or os.getenv('LC_ALL') or ''
+  local lang = os.getenv('LC_ALL') or os.getenv('LC_CTYPE') or os.getenv('LANG') or ''
   return lang:lower():match('utf%-?8$') ~= nil
 end
 
 local function is_windows()
   local os_name = os.getenv('OS') or ''
-  if os_name:lower():match('windows') then return true end
-  local handle = io.popen('uname -s 2>/dev/null')
-  if not handle then return false end
-  local result = handle:read('*a')
-  handle:close()
-  return result and result:lower():match('windows') ~= nil
+  return os_name:lower():match('windows') ~= nil or
+    (package.config and package.config:sub(1, 1) == '\\')
 end
 
 local function exit_with_code(code)
@@ -94,9 +85,10 @@ local names           = {}
 local cyl_start       = os.clock()
 
 
+local color_enabled = getboolenv('CYL_COLOR', true)
 local cyl = {
   version        = VERSION,
-  color          = getboolenv('CYL_COLOR', true),
+  color          = color_enabled,
   quiet          = getboolenv('CYL_QUIET', false),
   show_traceback = getboolenv('CYL_SHOW_TRACEBACK', true),
   show_error     = getboolenv('CYL_SHOW_ERROR', true),
@@ -106,13 +98,16 @@ local cyl = {
   seconds        = os.clock,
 }
 
---returns empty string when colors disabled
+-- Keep the output palette separate from the public color setting. `cyl.color`
+-- remains compatible with its original palette-table value while accepting
+-- booleans for environment, CLI, and direct configuration.
 local colors = setmetatable({}, {
   __index = function(_, key)
-    return cyl.color and color_codes[key] or ''
+    if cyl.color ~= false then return color_codes[key] or '' end
+    return ''
   end
 })
-cyl.color = colors -- expose for tests that inspect it
+if color_enabled then cyl.color = colors end
 
 
 ---Parse command-line arguments from `arg` (or a custom table).
@@ -120,9 +115,14 @@ cyl.color = colors -- expose for tests that inspect it
 ---@param arg_table table|nil defaults to _G.arg
 function cyl.parseargs(arg_table)
   arg_table = arg_table or _G.arg or {}
+  if type(arg_table) ~= 'table' then
+    error('parseargs: expected an array-like table', 2)
+  end
   for _, opt in ipairs(arg_table) do
     local name, value
-    if opt:find('^%-%-filter=') then
+    if type(opt) ~= 'string' then
+      -- Ignore malformed entries in custom argument tables.
+    elseif opt:find('^%-%-filter=') then
       name  = 'filter'
       value = opt:match('^%-%-filter%=(.*)$')
     elseif opt:find('^%-%-no%-[a-z0-9-]+$') then
@@ -133,9 +133,13 @@ function cyl.parseargs(arg_table)
       value = true
     end
     if value ~= nil and cyl[name] ~= nil then
-      local t = type(cyl[name])
-      if t == 'boolean' or t == 'string' then
-        cyl[name] = value
+      if name == 'color' then
+        cyl.color = value
+      else
+        local t = type(cyl[name])
+        if t == 'boolean' or t == 'string' then
+          cyl[name] = value
+        end
       end
     end
   end
@@ -154,11 +158,11 @@ local function print_test_name(name)
 end
 
 local function print_error_line(err)
-  local info = debug.getinfo(3)
+  local info = debug.getinfo(3) or {}
   local io_write = io.write
-  io_write(' (', colors.blue, info.short_src, colors.reset,
-    ':', colors.bright, info.currentline, colors.reset)
-  if err and cyl.show_traceback then
+  io_write(' (', colors.blue, info.short_src or '?', colors.reset,
+    ':', colors.bright, info.currentline or '?', colors.reset)
+  if err and cyl.show_traceback and info.short_src and info.currentline then
     local fnsrc = info.short_src .. ':' .. info.currentline
     for cap1, cap2 in err:gmatch('\t[^\n:]+:(%d+): in function <([^>]+)>\n') do
       if cap2 == fnsrc then
@@ -175,19 +179,22 @@ end
 ---@param name string
 ---@param func function
 function cyl.describe(name, func)
+  if type(name) ~= 'string' then error('describe: name must be a string', 2) end
+  if type(func) ~= 'function' then error('describe: callback must be a function', 2) end
+
   if level == 0 then
     failures  = 0
     successes = 0
     skipped   = 0
     start     = cyl.seconds()
-    if not cyl_start then cyl_start = start end
   end
 
   level = level + 1
   names[level] = name
-  func()
+  local ok, err = xpcall(func, error_handler)
   afters[level]  = nil
   befores[level] = nil
+  names[level]   = nil
   level          = level - 1
 
   if level == 0 and not cyl.quiet and (successes > 0 or failures > 0) then
@@ -199,6 +206,7 @@ function cyl.describe(name, func)
     if failures > 0 then iw(colors.red, failures, colors.reset, ' failed / ') end
     iw(colors.bright, string.format('%.6f', cyl.seconds() - start), colors.reset, 's\n')
   end
+  if not ok then error(err, 0) end
 end
 
 ---Define a single test case inside a describe block.
@@ -206,22 +214,28 @@ end
 ---@param func    function
 ---@param enabled boolean|nil  pass `false` to skip
 function cyl.it(name, func, enabled)
-  -- Filter
+  if type(name) ~= 'string' then error('it: name must be a string', 2) end
+  if type(func) ~= 'function' then error('it: callback must be a function', 2) end
+
+  local filter_error
   if cyl.filter and cyl.filter ~= '' then
     local fullname = table.concat(names, ' | ') .. ' | ' .. name
-    if not fullname:match(cyl.filter) then return end
+    local ok, matched = pcall(string.match, fullname, cyl.filter)
+    if not ok then
+      filter_error = 'invalid CYL_FILTER pattern: ' .. tostring(matched)
+    elseif not matched then
+      return
+    end
   end
 
   local iw = io.write
-
-  -- Skip
-  if enabled == false then
+  if enabled == false and not filter_error then
     if not cyl.quiet then
       iw(colors.yellow, '[SKIP] ', colors.reset)
       print_test_name(name)
       iw('\n')
     else
-      local dot = (cyl.utf8term and color_codes.yellow ~= '') and QUIET_DOT or ' o '
+      local dot = (cyl.utf8term and colors.yellow ~= '') and QUIET_DOT or ' o '
       iw(colors.yellow, dot, colors.reset)
     end
     skipped       = skipped + 1
@@ -229,21 +243,43 @@ function cyl.it(name, func, enabled)
     return
   end
 
-  -- Before hooks
-  for i = 0, level do
-    for _, fn in ipairs(befores[i] or {}) do fn(name) end
+  local errors = {}
+  local function run_hook(fn)
+    local ok, err = xpcall(function() fn(name) end, error_handler)
+    if not ok then errors[#errors + 1] = tostring(err) end
+    return ok
   end
 
-  -- Run
-  local success, err
-  if cyl.show_traceback then
-    success, err = xpcall(func, error_handler)
+  if filter_error then
+    errors[#errors + 1] = filter_error
   else
-    success, err = pcall(func)
-    if not success and err then err = tostring(err) end
+    local setup_ok = true
+    for i = 0, level do
+      for _, fn in ipairs(befores[i] or {}) do
+        if not run_hook(fn) then setup_ok = false; break end
+      end
+      if not setup_ok then break end
+    end
+
+    if setup_ok then
+      local ok, err
+      if cyl.show_traceback then
+        ok, err = xpcall(func, error_handler)
+      else
+        ok, err = pcall(func)
+      end
+      if not ok then errors[#errors + 1] = tostring(err) end
+    end
   end
 
-  -- Stats
+  -- Teardown runs even if setup or the test failed. Run every teardown so one
+  -- broken cleanup hook cannot prevent the remaining hooks from releasing state.
+  for i = level, 0, -1 do
+    for _, fn in ipairs(afters[i] or {}) do run_hook(fn) end
+  end
+
+  local success = #errors == 0
+  local err = not success and table.concat(errors, '\n--- additional failure ---\n') or nil
   if success then
     successes       = successes + 1
     total_successes = total_successes + 1
@@ -252,7 +288,6 @@ function cyl.it(name, func, enabled)
     total_failures = total_failures + 1
   end
 
-  --Output
   if not cyl.quiet then
     iw(success and colors.green or colors.red,
       success and '[PASS] ' or '[FAIL] ', colors.reset)
@@ -261,7 +296,7 @@ function cyl.it(name, func, enabled)
     iw('\n')
   else
     if success then
-      local dot = (cyl.utf8term and color_codes.green ~= '') and QUIET_DOT or ' o '
+      local dot = (cyl.utf8term and colors.green ~= '') and QUIET_DOT or ' o '
       iw(colors.green, dot, colors.reset)
     else
       iw(last_succeeded and '\n' or '', colors.red, '[FAIL] ', colors.reset)
@@ -271,9 +306,8 @@ function cyl.it(name, func, enabled)
     end
   end
 
-  --Error detail
   if err and cyl.show_error then
-    if color_codes.blue ~= '' then
+    if colors.blue ~= '' then
       local ef, el, em, rest = err:match('^([^:\n]+):(%d+): ([^\n]+)(.*)')
       if ef and el and em and rest then
         iw(colors.blue, ef, colors.reset, ':', colors.bright, el, colors.reset, ': ')
@@ -285,23 +319,104 @@ function cyl.it(name, func, enabled)
   end
   io.flush()
 
+  last_succeeded = success
   if not success and cyl.stop_on_fail then
     if cyl.quiet then iw('\n') end
     io.flush()
+    cyl.report()
     cyl.exit()
   end
+end
 
-  --After hooks
-  for i = level, 0, -1 do
-    for _, fn in ipairs(afters[i] or {}) do fn(name) end
+local inline_rows = setmetatable({}, { __mode = 'k' })
+
+---Create one row of arguments for `cyl.theory`.
+---Values (including nils) are preserved exactly as passed.
+---@return table
+function cyl.inline_data(...)
+  local count = select('#', ...)
+  local values = { n = count, ... }
+  local attribute = {}
+  inline_rows[attribute] = values
+  return attribute
+end
+
+local function format_argument(value, seen)
+  if type(value) == 'string' then return string.format('%q', value) end
+  if type(value) ~= 'table' then
+    local ok, text = pcall(tostring, value)
+    return ok and text or ('<' .. type(value) .. ' with failing __tostring>')
+  end
+  if seen[value] then return '<cycle>' end
+  seen[value] = true
+  local parts = {}
+  for key, item in next, value do
+    parts[#parts + 1] = '[' .. format_argument(key, seen) .. ']=' ..
+      format_argument(item, seen)
+  end
+  seen[value] = nil
+  return '{' .. table.concat(parts, ', ') .. '}'
+end
+
+local function argument_list(values)
+  local args = {}
+  for i = 1, values.n do
+    args[i] = format_argument(values[i], {})
+  end
+  return '(' .. table.concat(args, ', ') .. ')'
+end
+
+---Run a function once for each `inline_data` attribute, reporting each row
+---as an independent test. Invalid attributes become individually reported
+---failures so other rows continue to execute.
+---@param name string
+---@param func function
+---@param ... table attributes returned by inline_data
+function cyl.theory(name, func, ...)
+  if type(name) ~= 'string' then error('theory: name must be a string', 2) end
+  if type(func) ~= 'function' then error('theory: callback must be a function', 2) end
+
+  local count = select('#', ...)
+  if count == 0 then
+    cyl.it(name .. ' [no inline data]', function()
+      error('theory requires at least one inline_data attribute', 0)
+    end)
+    return
   end
 
-  last_succeeded = success
+  local unpack_values = table.unpack or unpack
+  for index = 1, count do
+    local attribute = select(index, ...)
+    local values = type(attribute) == 'table' and inline_rows[attribute] or nil
+    if not values then
+      local message = string.format('invalid theory attribute #%d: expected cyl.inline_data(...)', index)
+      cyl.it(name .. ' [invalid attribute ' .. index .. ']', function() error(message, 0) end)
+    else
+      local label = string.format('%s [case %d: %s]', name, index, argument_list(values))
+      local info = debug.getinfo and debug.getinfo(func, 'u')
+      local arity_error
+      if info and type(info.nparams) == 'number' then
+        local mismatch = (info.isvararg and values.n < info.nparams) or
+          (not info.isvararg and values.n ~= info.nparams)
+        if mismatch then
+          local expected = info.isvararg and ('at least ' .. info.nparams) or tostring(info.nparams)
+          arity_error = string.format(
+            'argument count mismatch for case %d: expected %s argument(s), got %d; arguments: %s',
+            index, expected, values.n, argument_list(values))
+        end
+      end
+      cyl.it(label, function()
+        if arity_error then error(arity_error, 0) end
+        return func(unpack_values(values, 1, values.n))
+      end)
+    end
+  end
 end
 
 ---Register a function to run before each `it` in the current `describe`.
 ---@param func function
 function cyl.before(func)
+  if type(func) ~= 'function' then error('before: callback must be a function', 2) end
   if not befores[level] then befores[level] = {} end
   table.insert(befores[level], func)
 end
@@ -309,6 +424,7 @@ end
 ---Register a function to run after each `it` in the current `describe`.
 ---@param func function
 function cyl.after(func)
+  if type(func) ~= 'function' then error('after: callback must be a function', 2) end
   if not afters[level] then afters[level] = {} end
   table.insert(afters[level], func)
 end
@@ -360,7 +476,8 @@ cyl.expect = expect
 ---@param v any
 ---@return string
 function expect.tohstring(v)
-  local s = tostring(v)
+  local ok, s = pcall(tostring, v)
+  if not ok then s = '<value with failing __tostring>' end
   if s:find('[^ -~\n\t]') then
     return '"' .. s:gsub('.', function(c)
       return string.format('\\x%02X', c:byte())
@@ -370,11 +487,8 @@ function expect.tohstring(v)
 end
 
 local function rawtostring(v)
-  local mt = getmetatable(v)
-  if mt then setmetatable(v, nil) end
-  local s = tostring(v)
-  if mt then setmetatable(v, mt) end
-  return s
+  local ok, s = pcall(tostring, v)
+  return ok and s or ('<' .. type(v) .. '>')
 end
 
 local function key_suffix(k)
@@ -396,9 +510,8 @@ end
 ---@param t2 any
 ---@param name string|nil path prefix for error messages
 ---@return boolean, string|nil
-function expect.strict_eq(t1, t2, name)
+local function strict_equal(t1, t2, name, seen)
   if rawequal(t1, t2) then return true end
-  name = name or 'value'
   local t1t, t2t = type(t1), type(t2)
   if t1t ~= t2t then
     return false, string.format(
@@ -408,12 +521,15 @@ function expect.strict_eq(t1, t2, name)
     if getmetatable(t1) ~= getmetatable(t2) then
       return false, string.format("metatable mismatch for %s", name)
     end
+    seen[t1] = seen[t1] or {}
+    if seen[t1][t2] then return true end
+    seen[t1][t2] = true
     for k, v1 in pairs(t1) do
-      local ok, err = expect.strict_eq(v1, t2[k], name .. key_suffix(k))
+      local ok, err = strict_equal(v1, t2[k], name .. key_suffix(k), seen)
       if not ok then return false, err end
     end
     for k, v2 in pairs(t2) do
-      local ok, err = expect.strict_eq(v2, t1[k], name .. key_suffix(k))
+      local ok, err = strict_equal(v2, t1[k], name .. key_suffix(k), seen)
       if not ok then return false, err end
     end
     return true
@@ -421,6 +537,10 @@ function expect.strict_eq(t1, t2, name)
   return false, string.format(
     "not equal for %s\n  expected: %s\n  got:      %s",
     name, expect.tohstring(t2), expect.tohstring(t1))
+end
+
+function expect.strict_eq(t1, t2, name)
+  return strict_equal(t1, t2, name or 'value', {})
 end
 
 ---Optionally, you can use the alias `expect.fail`
@@ -458,13 +578,20 @@ function expect.not_fail(func)
   end
 end
 
+local function validate_numbers(assertion, a, b)
+  if type(a) ~= 'number' or type(b) ~= 'number' then
+    error(assertion .. ': both arguments must be numbers', 3)
+  end
+  if a ~= a or b ~= b then
+    error(assertion .. ': NaN is not a comparable value', 3)
+  end
+end
+
 ---Greater than or equal assertion.
 ---@param a number
 ---@param b number
 function expect.gte(a, b)
-  if type(a) ~= 'number' or type(b) ~= 'number' then
-    error('expect.gte: both arguments must be numbers', 2)
-  end
+  validate_numbers('expect.gte', a, b)
   if a < b then
     error(string.format('expected %s >= %s', expect.tohstring(a), expect.tohstring(b)), 2)
   end
@@ -475,9 +602,7 @@ end
 ---@param a number
 ---@param b number
 function expect.gt(a, b)
-  if type(a) ~= 'number' or type(b) ~= 'number' then
-    error('expect.gt: both arguments must be numbers', 2)
-  end
+  validate_numbers('expect.gt', a, b)
   if a <= b then
     error(string.format('expected %s > %s', expect.tohstring(a), expect.tohstring(b)), 2)
   end
@@ -488,9 +613,7 @@ end
 ---@param a number
 ---@param b number
 function expect.lte(a, b)
-  if type(a) ~= 'number' or type(b) ~= 'number' then
-    error('expect.lte: both arguments must be numbers', 2)
-  end
+  validate_numbers('expect.lte', a, b)
   if a > b then
     error(string.format('expected %s <= %s', expect.tohstring(a), expect.tohstring(b)), 2)
   end
@@ -501,9 +624,7 @@ end
 ---@param a number
 ---@param b number
 function expect.lt(a, b)
-  if type(a) ~= 'number' or type(b) ~= 'number' then
-    error('expect.lt: both arguments must be numbers', 2)
-  end
+  validate_numbers('expect.lt', a, b)
   if a >= b then
     error(string.format('expected %s < %s', expect.tohstring(a), expect.tohstring(b)), 2)
   end
@@ -564,6 +685,9 @@ end
 ---@param v    any
 ---@param expected_type string  e.g. "number", "string", "table", "boolean"
 function expect.type(v, expected_type)
+  if type(expected_type) ~= 'string' then
+    error('expect.type: expected type name must be a string', 2)
+  end
   local got = type(v)
   if got ~= expected_type then
     error(string.format(
@@ -607,13 +731,19 @@ end
 ---@param delta number  allowed absolute difference (default 1e-9)
 function expect.near(a, b, delta)
   delta = delta or 1e-9
-  if type(a) ~= 'number' or type(b) ~= 'number' then
-    error('expect.near: both arguments must be numbers', 2)
+  validate_numbers('expect.near', a, b)
+  if type(delta) ~= 'number' or delta ~= delta or delta < 0 or
+      delta == math.huge then
+    error('expect.near: delta must be a finite non-negative number', 2)
   end
-  if math.abs(a - b) > delta then
+  if a == math.huge or a == -math.huge or b == math.huge or b == -math.huge then
+    error('expect.near: values must be finite numbers', 2)
+  end
+  local difference = math.abs(a - b)
+  if difference > delta then
     error(string.format(
       'expected %s ≈ %s (within %s)\n  difference: %s',
-      a, b, delta, math.abs(a - b)), 2)
+      a, b, delta, difference), 2)
   end
 end
 
@@ -659,6 +789,13 @@ end
 ---@param v any  table or string
 ---@param n number
 function expect.length(v, n)
+  if type(v) ~= 'string' and type(v) ~= 'table' then
+    error('expect.length: first argument must be a table or string', 2)
+  end
+  if type(n) ~= 'number' or n ~= n or n == math.huge or n == -math.huge or
+      n < 0 or n ~= math.floor(n) then
+    error('expect.length: expected length must be a non-negative integer', 2)
+  end
   local actual = #v
   if actual ~= n then
     error(string.format(

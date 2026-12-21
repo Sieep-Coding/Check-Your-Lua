@@ -1,20 +1,20 @@
 package = "checkyour"
-version = "1.1.0-1"
+version = "1.2.0-1"
 
 source = {
    url = "git+https://github.com/sieep-coding/Check-Your-Lua.git",
-   tag = "v1.1.0"
+   tag = "v1.2.0"
 }
 
 description = {
    summary = "A minimal Lua Testing Framework",
    detailed = [[
       Check Your Lua is a single-file testing framework
-      with zero dependencies. It supports modern testing paradigms
-      like describe/it blocks alongside rich assertion libraries.
+      with zero dependencies. It supports describe/it blocks,
+      parameterized theory tests, lifecycle hooks, and assertions.
    ]],
    homepage = "https://github.com/sieep-coding/Check-Your-Lua",
-   license = "Unlicense"
+   license = "MIT"
 }
 
 dependencies = {

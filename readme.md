@@ -1,16 +1,17 @@
 ## Check Your Lua Quick Reference
 
-**Latest version: 1.1.0** · Requires Lua 5.1 or newer · No dependencies
+**Latest version: 1.2.0** · Requires Lua 5.1 or newer · No dependencies
 
 [Read the Full Guide](https://learn-lua-with-tests.vercel.app/check-your-lua/overview/) · [Quick Reference](https://learn-lua-with-tests.vercel.app/reference/quick-reference/)
 
 [Check Your Lua](https://github.com/Sieep-Coding/Check-Your-Lua/) is a single-file Lua unit testing framework. Portable and easy to run. Available on [Luarocks.](https://learn-lua-with-tests.vercel.app/getting-started-with-lua/setup-check-your-lua/)
 
 
-## What's New in 1.1.0
+## What's New in 1.2.0
 
-* **New assertions:** `raises`, `gt`, `gte`, `lt`, `lte`, `near`, `type`, `matches`, `not_matches`, `contains`, `not_contains` and `length`.
-* **Predictable hook order:** nested `before()` hooks run parent first, and `after()` hooks run child first. If a teardown relied on the old order, check it after upgrading.
+* **Parameterized tests:** use `cyl.theory()` and `cyl.inline_data()` to run and report each data row independently.
+* **Reliability fixes:** teardown hooks run even when setup or a test fails; cyclic table equality no longer recurses forever; NaN is rejected by numeric assertions; CLI/environment color options work.
+* Invalid filters and theory attributes produce useful failures instead of aborting the whole run.
 
 ---
 
@@ -57,6 +58,20 @@ describe("authentication", function()
   end)
 end)
 ```
+
+### Parameterized Tests (Theory / Inline Data)
+Use `cyl.theory(name, callback, ...)` with one `cyl.inline_data(...)` attribute per row. Every row runs as a separate test, so failures do not prevent later data rows from running. Arguments support all Lua values, including `nil` and multiple return positions.
+
+```lua
+cyl.theory("addition", function(a, b, expected)
+  expect.equal(a + b, expected)
+end,
+  cyl.inline_data(1, 2, 3),
+  cyl.inline_data(-1, 1, 0),
+  cyl.inline_data(2.5, 0.5, 3))
+```
+
+Output includes the case number and formatted arguments. Non-`inline_data` attributes and argument-count mismatches are reported as failed cases; other rows continue. On Lua versions that expose function parameter metadata, fixed-arity mismatches are detected before calling the test function.
 
 ### Lifecycle Hooks
 Run setup or teardown logic before and after every `it` block within the current scope.
@@ -133,6 +148,7 @@ Pass configuration switches via environment variables or command-line flags. Fla
 | `CYL_SHOW_TRACEBACK=false` | `--no-show-traceback` | Suppresses tracebacks on failures. |
 | `CYL_SHOW_ERROR=false` | `--no-show-error` | Suppresses error messages on failures. |
 | `CYL_UTF8TERM=false` | `--no-utf8term` | Uses `o` instead of `●` in quiet mode. |
+| `CYL_COLOR=false` | `--color`, `--no-color` | Enables or disables ANSI color output. |
 
 ```bash
 # Examples:
@@ -144,9 +160,6 @@ To turn off colors, set `cyl.color = false` in your test file.
 
 ---
 
-## Known Issues in 1.1.0
+## Compatibility Notes
 
-* `--no-color` and `CYL_COLOR=false` have no effect. Use `cyl.color = false`.
-* `--stop-on-fail` exits without running `after` hooks or printing the final report.
-* An error inside a hook stops the whole run.
-* `near`, `gt`, `gte`, `lt` and `lte` pass when given NaN.
+The package supports Lua 5.1 and newer and has no runtime dependencies. Lua 5.1 does not expose a function's fixed parameter count through `debug.getinfo`; on that runtime, argument mismatches are reported when the callback itself detects them rather than by preflight validation.
