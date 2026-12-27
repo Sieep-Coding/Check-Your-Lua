@@ -29,6 +29,12 @@ describe("mocking examples", function()
     expect.not_exist(mailer.object.send("hello", "not-an-email"))
   end)
 
+  it("stubs exceptions (Moq Setup/Throws)", function()
+    local api = cyl.mock("api")
+    api:setup("boom bang"):throws("network down")
+    expect.raises(function() api.object.boom() end, "network down")
+  end)
+
   it("verifies calls (Moq Verify/Times)", function()
     local svc = cyl.mock("svc")
     svc.object:save({id = 1})

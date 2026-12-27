@@ -1099,6 +1099,29 @@ function expect.length(v, n)
   end
 end
 
+--Assert that a table contains a key-value pair with the given key and value.
+--Does not require complete structural equality; uses `expect.strict_eq` for the value.
+--TODO: Add to 1.5 release.
+---@param t table
+---@param key any
+---@param value any
+function expect.subset(t, key, value)
+  if type(t) ~= 'table' then
+    error('expect.subset: first argument must be a table', 2)
+  end
+
+  local actual_value = t[key]
+  if actual_value == nil then
+    error(string.format(
+      'expected table to contain key %s, but it does not exist',
+      expect.tohstring(key)), 2)
+  end
+  if not expect.strict_eq(actual_value, value) then
+    error(string.format(
+      'expected table[%s] to equal %s, got %s',
+      expect.tohstring(key), expect.tohstring(value), expect.tohstring(actual_value)), 2)
+  end
+end
 
 -- ---------------------------------------------------------------------------
 -- Mocking (Moq-style)
