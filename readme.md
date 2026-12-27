@@ -5,6 +5,10 @@
 [Check Your Lua](https://github.com/Sieep-Coding/Check-Your-Lua/) is a single-file Lua unit testing framework. Portable and easy to run. Available on [Luarocks.](https://luarocks.org/modules/sieep-coding/checkyour)
 
 
+## What's Next in 1.5.0
+
+* **New Table Assertions:** Introduce `expect.subset()` and `expect.not_subset()` for partial key-value comparisons using `expect.strict_eq()`.
+
 ## What's New in 1.4.0
 
 * **Moq-style mocking:** `cyl.mock()` creates mock objects with `setup(...):returns(...)`, `throws(...)`, `calls(...)`, and `verify(...)` for call assertions.
