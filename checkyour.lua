@@ -3,6 +3,7 @@ CHECK YOUR LUA - Minimal Lua Testing Framework
 Nick Stambaugh - nickstambaugh@proton.me
 https://github.com/sieep-coding/Check-Your-Lua
 https://nickstambaugh.com
+https://luarocks.org/modules/sieep-coding/checkyour
 
 MIT License - See bottom for details.
 

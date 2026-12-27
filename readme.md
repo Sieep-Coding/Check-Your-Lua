@@ -2,9 +2,7 @@
 
 **Latest version: 1.4.0** · Supports Lua 5.1–5.4 and LuaJIT · No dependencies
 
-[Read the Full Guide](https://learn-lua-with-tests.vercel.app/check-your-lua/overview/) · [Quick Reference](https://learn-lua-with-tests.vercel.app/reference/quick-reference/)
-
-[Check Your Lua](https://github.com/Sieep-Coding/Check-Your-Lua/) is a single-file Lua unit testing framework. Portable and easy to run. Available on [Luarocks.](https://learn-lua-with-tests.vercel.app/getting-started-with-lua/setup-check-your-lua/)
+[Check Your Lua](https://github.com/Sieep-Coding/Check-Your-Lua/) is a single-file Lua unit testing framework. Portable and easy to run. Available on [Luarocks.](https://luarocks.org/modules/sieep-coding/checkyour)
 
 
 ## What's New in 1.4.0
