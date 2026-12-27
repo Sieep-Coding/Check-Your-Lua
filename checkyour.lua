@@ -1123,6 +1123,25 @@ function expect.subset(t, key, value)
   end
 end
 
+--Assert that a table does NOT contain a key-value pair with the given key and value.
+--Does not require complete structural equality; uses `expect.strict_eq` for the value.
+--TODO: Add to 1.5 release.
+---@param t table
+---@param key any
+---@param value any
+function expect.not_subset(t, key, value)
+  if type(t) ~= 'table' then
+    error('expect.not_subset: first argument must be a table', 2)
+  end
+
+  local actual_value = t[key]
+  if actual_value == nil then return end
+  if expect.strict_eq(actual_value, value) then
+    error(string.format(
+      'expected table[%s] to NOT equal %s, but it does',
+      expect.tohstring(key), expect.tohstring(value)), 2)
+  end
+end 
 -- ---------------------------------------------------------------------------
 -- Mocking (Moq-style)
 -- ---------------------------------------------------------------------------

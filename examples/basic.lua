@@ -81,6 +81,15 @@ describe("tables", function()
     table.sort(t, function(a, b) return a > b end)
     expect.equal(t, {3, 2, 1})
   end)
+
+  --subset allows for partial table comparisons, accepts 3 arguments (table, key, value)
+  it("does subset checks", function()
+    local table1 = {a = 0, b = 1, c = 2}
+    expect.subset(table1, "a", 0)
+    expect.subset(table1, "b", 1)
+    expect.subset(table1, "c", table1.c)
+    expect.not_subset(table1, "a", table1.a + 1)
+  end)
 end)
 
 cyl.report()
