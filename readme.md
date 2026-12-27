@@ -58,25 +58,48 @@ Run a single test file directly with:
 lua tests.lua
 ```
 
+### Examples (by aspect)
+
+Runnable examples live in [`examples/`](./examples/) (see [`examples/README.md`](./examples/README.md)):
+
+| File | Focus |
+| :--- | :--- |
+| [`examples/basic.lua`](./examples/basic.lua) | Minimal `describe`/`it`/`expect` setup and exit codes |
+| [`examples/hooks.lua`](./examples/hooks.lua) | `before`/`after` and `before_all`/`after_all` lifecycle |
+| [`examples/parameterized.lua`](./examples/parameterized.lua) | `cyl.theory` + `cyl.inline_data` data-driven tests |
+| [`examples/assertions.lua`](./examples/assertions.lua) | Assertion catalog with practical cases |
+| [`examples/mocking.lua`](./examples/mocking.lua) | Moq-style mocks, matchers, verification, call inspection |
+| [`examples/control_flow.lua`](./examples/control_flow.lua) | `it.skip`/`it.only`/legacy skip and filtering |
+| [`examples/runner_options.lua`](./examples/runner_options.lua) | CLI/programmatic runner options (`--list/--json/--seed/...`) |
+| [`examples/custom_assertions.lua`](./examples/custom_assertions.lua) | Building custom assertions with `strict_eq`/`tohstring` |
+
+Run any example with `lua examples/<name>.lua` (from the repo root).
+
 ---
 
 ## Organizing Tests
 
 ### Describe & It Blocks
-Group test cases logically. Describe blocks can be nested seamlessly.
+Group test cases logically. Describe blocks can be nested seamlessly. `describe`/`it` register tests; execution happens at `cyl.report()`.
 
 ```lua
 describe("authentication", function()
   describe("validation", function()
     it("accepts valid email addresses", function()
-      -- Assertions here
+      expect.matches("a@b.com", "^[^@]+@[^@]+$")
+    end)
+
+    it("rejects missing @", function()
+      expect.not_matches("invalid", "@")
     end)
   end)
 end)
 ```
 
+See: [`examples/basic.lua`](./examples/basic.lua)
+
 ### Parameterized Tests (Theory / Inline Data)
-Use `cyl.theory(name, callback, ...)` with one `cyl.inline_data(...)` attribute per row. Every row runs as a separate test, so failures do not prevent later data rows from running. Arguments support all Lua values, including `nil` and multiple return positions.
+Use `cyl.theory(name, callback, ...)` with one `cyl.inline_data(...)` row per case. Every row runs as a separate test (later rows still run after a failure). Arguments preserve all Lua values, including `nil`.
 
 ```lua
 cyl.theory("addition", function(a, b, expected)
@@ -84,52 +107,88 @@ cyl.theory("addition", function(a, b, expected)
 end,
   cyl.inline_data(1, 2, 3),
   cyl.inline_data(-1, 1, 0),
-  cyl.inline_data(2.5, 0.5, 3))
+  cyl.inline_data(2.5, 0.5, 3.0))
+
+cyl.theory("optional name", function(input, expected)
+  expect.equal(input or "anonymous", expected)
+end,
+  cyl.inline_data(nil, "anonymous"),
+  cyl.inline_data("Ada", "Ada"))
 ```
 
-Output includes the case number and formatted arguments. Non-`inline_data` attributes and argument-count mismatches are reported as failed cases; other rows continue. On Lua versions that expose function parameter metadata, fixed-arity mismatches are detected before calling the test function.
+Behavior details:
+- Test names include case number and formatted arguments.
+- Invalid attributes / arity mismatches are reported as failed cases (other rows still run).
+- On Lua 5.1 (no `debug.getinfo` param metadata), some arity mismatches surface when the callback detects them.
+
+See: [`examples/parameterized.lua`](./examples/parameterized.lua)
 
 ### Lifecycle Hooks
-Run setup or teardown logic before and after every `it` block within the current scope.
+Per-test hooks run around every `it` in the current scope (including nested scopes):
 
 ```lua
 describe("database suite", function()
   local db
-  cyl.before(function() db = connect_db() end)
+  cyl.before(function(name) db = connect_db(); db.current = name end)
   cyl.after(function() db:close() end)
 
-  it("queries records", function() expect.exist(db) end)
+  it("queries records", function()
+    expect.exist(db)
+    expect.type(db.current, "string")
+  end)
 end)
 ```
 
-Hooks also apply to nested `describe()` blocks, and run in this order:
+Order:
+1. `before` hooks, outermost -> innermost
+2. test
+3. `after` hooks, innermost -> outermost
 
-1. `before` hooks, from the outermost block to the innermost
-2. The test
-3. `after` hooks, from the innermost block to the outermost
+Per-test hook notes:
+- Hooks in the same block run in registration order.
+- Each hook receives the test name.
+- Teardown hooks still run after setup/test failures.
+- Use `cyl.cleanbefores(fn)` / `cyl.cleanafter(fn)` with the same function reference to remove a hook from the current block.
 
-Per-test hooks in the same block run in registration order. Each receives the test name. Teardown hooks still run after setup or test failures.
-
-`cyl.before_all(fn)` and `cyl.after_all(fn)` run once per selected suite, outer-to-inner for setup and inner-to-outer for teardown. If a `before_all` hook fails, its suite's tests are reported as skipped, and that suite's `after_all` cleanup still runs. Hook failures are reported independently.
+Suite hooks (`before_all` / `after_all`) run once per selected suite:
 
 ```lua
 describe("database suite", function()
   local db
   cyl.before_all(function() db = connect_db() end)
   cyl.after_all(function() db:close() end)
-  it("queries records", function() expect.exist(db) end)
+
+  it("queries records", function() expect.exist(db:query("SELECT 1")) end)
+  it("queries more", function() expect.exist(db:query("SELECT 2")) end)
 end)
 ```
 
-Use `cyl.cleanbefores(fn)` or `cyl.cleanafter(fn)` to remove a per-test hook from the current block. Pass the same function you registered.
+Suite hook notes:
+- `before_all` runs outer-to-inner; `after_all` runs inner-to-outer.
+- If `before_all` fails, the suite's tests are reported as skipped and its `after_all` still runs.
+- Hook failures are reported as test failures without aborting unrelated tests.
+
+See: [`examples/hooks.lua`](./examples/hooks.lua)
 
 ### Skipping and Focusing Tests
-`it.skip(name, fn, reason)` skips a test and reports its optional reason. The existing `it(name, fn, false)` form remains supported. `it.only(name, fn)` runs focused tests instead of ordinary tests; filters still apply, and non-focused matching tests are reported as skipped.
+`it.skip(name, fn, reason?)` skips a test. `it.only(name, fn)` focuses tests (only focused tests run, except focused tests filtered out by `--filter`). Legacy `it(name, fn, false)` is still supported.
 
 ```lua
+it("normal", function() expect.truthy(true) end)
 it.skip("waiting on upstream", function() end, "upstream fix is pending")
-it.only("critical regression", function() expect.truthy(fix_is_present()) end)
+it("legacy skip", function() end, false)
+
+-- During local debugging:
+-- it.only("investigate this case", function() ... end)
 ```
+
+CLI examples:
+```bash
+lua tests.lua --filter="mocking"
+lua tests.lua --list --filter="mocking"
+```
+
+See: [`examples/control_flow.lua`](./examples/control_flow.lua)
 
 ---
 
@@ -156,14 +215,61 @@ m:verify('save', cyl.is.match(function(v) return v.id == 42 end)):called(1)
 m:verify('missing'):never()
 ```
 
+#### Setup
+
+```lua
+local m = cyl.mock('service')
+m:setup('fetch', 1):returns({id = 1})        -- exact args
+m:setup('fetch'):returns(nil)                 -- any args (fallback when placed earlier/later as needed)
+m:setup('save'):with({id = 1}):returns(true)  -- explicit arg constraint
+m:setup('ping'):throws('timeout')             -- raise error
+m:setup('calc', 2):calls(function(n) return n * 10 end) -- delegate
+```
+
 Notes:
-- `setup(name, ...)` constrains arguments; omit args to match any call. Use `:with(...)` to specify/override expected arguments.
+- `setup(name, ...)` constrains arguments; omit args to match any call. Use `:with(...)` to specify/override expected arguments (including zero-arg `:with()`).
 - The last matching setup wins.
 - Method-style calls like `obj:save(x)` are recorded as `save(x)` (the self argument is stripped when it is the mock object).
-- `returns(...)` can return multiple values. `throws(message)` raises. `calls(fn)` delegates to a function.
-- `verify(name, ...)` defaults to "any arguments" unless arguments/matchers are given. Chain `:once()`, `:never()`, `:called(n)`, `:times(n)`, `:at_least(n)`, `:at_most(n)`.
-- `cyl.is` matchers: `any(type?)`, `value(expected)`, `match(predicate, label?)`, `contains(text)`, `nil_value()`, `not_(expected)`.
-- Inspect/reset: `mock:calls(name?)`, `mock:reset_calls()`, `mock:reset()`, `mock:verify_no_other_calls(name?)`.
+- `returns(...)` can return multiple values. `throws(message)` raises. `calls(fn)` delegates and returns its return values.
+
+#### Verification
+
+```lua
+m:verify('save'):once()
+m:verify('save', cyl.is.any('table')):called(1)
+m:verify('ping'):never()
+m:verify('save'):at_least(1)
+m:verify('save'):at_most(2)
+m:verify_no_other_calls('save') -- no calls to this method
+```
+
+- `verify(name, ...)` defaults to "any arguments" unless arguments/matchers are given.
+- Chain `:once()`, `:never()`, `:called(n)`, `:times(n)`, `:at_least(n)`, `:at_most(n)`.
+
+#### Matchers (`cyl.is`)
+
+```lua
+cyl.is.any()                 -- any value
+cyl.is.any('number')         -- type check
+cyl.is.value({a=1})          -- deep structural equality
+cyl.is.match(function(v) return v > 0 end, 'positive')
+cyl.is.contains('@')         -- plain string substring
+cyl.is.nil_value()           -- nil
+cyl.is.not_(nil)             -- negation (matcher or deep-equal value)
+```
+
+#### Inspection / reset
+
+```lua
+local calls = m:calls('save')   -- { {name=..., args=..., raw_args=...}, ... }
+local all   = m:calls()         -- all calls
+m:reset_calls()                 -- clear call history, keep setups
+m:reset()                       -- clear calls and setups
+```
+
+See: [`examples/mocking.lua`](./examples/mocking.lua)
+
+Tip: use mocks at module boundaries (DB, HTTP, filesystem, clock). For pure logic, prefer real inputs/outputs and assertions without mocks.
 
 ## Assertions Reference
 
@@ -194,9 +300,50 @@ Notes:
 | `expect.fail(func, [msg])` | Alias for `expect.raises()`. |
 | `expect.not_fail(func)` | Passes if calling `func` executes cleanly. |
 
-For custom assertions, `expect.strict_eq(a, b, name)` returns `true`, or `false` and a message, without raising. `expect.tohstring(v)` formats a value with non-printable bytes escaped.
+### Custom assertions
+
+Use `expect.tohstring(v)` for readable values and `expect.strict_eq(actual, expected, name)` when you want a deep-equality check that returns `(ok, err)` instead of raising:
+
+```lua
+local function expect_even(n)
+  if type(n) ~= "number" or n % 2 ~= 0 then
+    error("expected an even number, got: " .. expect.tohstring(n), 2)
+  end
+end
+
+local ok, err = expect.strict_eq(actual, expected, "payload")
+if not ok then error(err, 2) end
+```
+
+See: [`examples/custom_assertions.lua`](./examples/custom_assertions.lua)
 
 ---
+
+## Runner and Reporting
+
+- `cyl.parseargs(arg_table?)` parses CLI flags (from `_G.arg` by default). Call it before `cyl.report()` so list/filter/json/seed/etc. take effect.
+- `cyl.report()` executes the registered tests and prints output (human summary, list output, or JSON).
+- `cyl.exit()` calls `report()` if needed, then exits with code `0` (all passed) or `1` (any failure). Use this in CI/scripts.
+
+```lua
+local cyl = require("checkyour")
+cyl.parseargs()
+
+-- register tests...
+
+cyl.report() -- run + print summary
+-- or:
+-- cyl.exit() -- run + exit with pass/fail code
+```
+
+Output modes:
+- Default: colored human-readable pass/skip/fail lines + per-suite totals + final summary.
+- `--quiet`: dot-per-pass (failures/skips still detailed).
+- `--verbose`: show every test line with duration.
+- `--list`: discover selected tests without running hooks/callbacks.
+- `--json`: emit one JSON object (`version`, `seed`, `listed`, `summary`, `tests[]`).
+
+See: [`examples/runner_options.lua`](./examples/runner_options.lua)
 
 ## Configuration Flags
 
