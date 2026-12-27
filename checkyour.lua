@@ -28,14 +28,14 @@ local VERSION = "1.4.0"
 
 local ESC = string.char(27)
 local color_codes = {
-  reset   = ESC .. '[0m',
-  bright  = ESC .. '[1m',
-  red     = ESC .. '[31m',
-  green   = ESC .. '[32m',
-  yellow  = ESC .. '[33m',
-  blue    = ESC .. '[34m',
+  reset = ESC .. '[0m',
+  bright = ESC .. '[1m',
+  red = ESC .. '[31m',
+  green = ESC .. '[32m',
+  yellow = ESC .. '[33m',
+  blue = ESC .. '[34m',
   magenta = ESC .. '[35m',
-  cyan    = ESC .. '[36m',
+  cyan = ESC .. '[36m',
 }
 
 -- UTF-8 bullet
@@ -50,7 +50,7 @@ end
 local function is_windows()
   local os_name = os.getenv('OS') or ''
   return os_name:lower():match('windows') ~= nil or
-    (package.config and package.config:sub(1, 1) == '\\')
+      (package.config and package.config:sub(1, 1) == '\\')
 end
 
 local function exit_with_code(code)
@@ -71,32 +71,33 @@ end
 
 
 local total_successes = 0
-local total_failures  = 0
-local total_skipped   = 0
-local suite_stack     = {}
-local focused_count   = 0
-local run_finished    = false
-local abort_run       = false
-local results         = {}
-local seed_state
+local total_failures = 0
+local total_skipped = 0
+local suite_stack = {}
+local focused_count = 0
+local run_finished = false
+local abort_run = false
+local results = {}
+
+local seed_state -- nil or integer for deterministic shuffling of tests
 
 
 local color_enabled = getboolenv('CYL_COLOR', true)
 local cyl = {
-  version        = VERSION,
-  color          = color_enabled,
-  quiet          = getboolenv('CYL_QUIET', false),
+  version = VERSION,
+  color = color_enabled,
+  quiet = getboolenv('CYL_QUIET', false),
   show_traceback = getboolenv('CYL_SHOW_TRACEBACK', true),
-  show_error     = getboolenv('CYL_SHOW_ERROR', true),
-  stop_on_fail   = getboolenv('CYL_STOP_ON_FAIL', false),
-  fail_fast      = getboolenv('CYL_FAIL_FAST', false),
-  verbose        = getboolenv('CYL_VERBOSE', false),
-  list           = getboolenv('CYL_LIST', false),
-  json           = getboolenv('CYL_JSON', false),
-  seed           = tonumber(os.getenv('CYL_SEED')),
-  utf8term       = getboolenv('CYL_UTF8TERM', is_utf8term()),
-  filter         = os.getenv('CYL_FILTER') or '',
-  seconds        = os.clock,
+  show_error = getboolenv('CYL_SHOW_ERROR', true),
+  stop_on_fail = getboolenv('CYL_STOP_ON_FAIL', false),
+  fail_fast = getboolenv('CYL_FAIL_FAST', false),
+  verbose = getboolenv('CYL_VERBOSE', false),
+  list = getboolenv('CYL_LIST', false),
+  json = getboolenv('CYL_JSON', false),
+  seed = tonumber(os.getenv('CYL_SEED')),
+  utf8term = getboolenv('CYL_UTF8TERM', is_utf8term()),
+  filter = os.getenv('CYL_FILTER') or '',
+  seconds = os.clock,
 }
 
 -- Keep the output palette separate from the public color setting. `cyl.color`
@@ -230,8 +231,10 @@ end
 local it_api = {}
 setmetatable(it_api, {
   __call = function(_, name, func, enabled)
-    return register_test(name, func, { skip = enabled == false,
-      reason = enabled == false and 'disabled with it(name, fn, false)' or nil })
+    return register_test(name, func, {
+      skip = enabled == false,
+      reason = enabled == false and 'disabled with it(name, fn, false)' or nil
+    })
   end
 })
 it_api.skip = function(name, func, reason)
@@ -269,7 +272,7 @@ local function format_argument(value, seen)
   local parts = {}
   for key, item in next, value do
     parts[#parts + 1] = '[' .. format_argument(key, seen) .. ']=' ..
-      format_argument(item, seen)
+        format_argument(item, seen)
   end
   seen[value] = nil
   return '{' .. table.concat(parts, ', ') .. '}'
@@ -314,7 +317,7 @@ function cyl.theory(name, func, ...)
       local arity_error
       if info and type(info.nparams) == 'number' then
         local mismatch = (info.isvararg and values.n < info.nparams) or
-          (not info.isvararg and values.n ~= info.nparams)
+            (not info.isvararg and values.n ~= info.nparams)
         if mismatch then
           local expected = info.isvararg and ('at least ' .. info.nparams) or tostring(info.nparams)
           arity_error = string.format(
@@ -351,11 +354,14 @@ function cyl.after_all(func) register_hook('after_all', func, 'after_all') end
 local function remove_hook(field, func)
   local hooks = suite_stack[#suite_stack][field]
   for i, hook in ipairs(hooks) do
-    if hook == func then table.remove(hooks, i); return end
+    if hook == func then
+      table.remove(hooks, i); return
+    end
   end
 end
 
 function cyl.cleanbefores(func) remove_hook('before_each', func) end
+
 function cyl.cleanafter(func) remove_hook('after_each', func) end
 
 local function suite_path(suite)
@@ -403,9 +409,9 @@ local function json_report(listed, elapsed)
     '"passed":%d,"skipped":%d,"failed":%d,"duration":%.6f',
     total_successes, total_skipped, total_failures, elapsed)
   local extra = '"version":' .. json_quote(VERSION) ..
-    ',"seed":' .. (cyl.seed ~= nil and tostring(cyl.seed) or 'null') ..
-    ',"listed":' .. (listed and 'true' or 'false') ..
-    ',"summary":{' .. summary .. '},"tests":[' .. table.concat(encoded, ',') .. ']'
+      ',"seed":' .. (cyl.seed ~= nil and tostring(cyl.seed) or 'null') ..
+      ',"listed":' .. (listed and 'true' or 'false') ..
+      ',"summary":{' .. summary .. '},"tests":[' .. table.concat(encoded, ',') .. ']'
   io.write('{' .. extra .. '}\n')
   io.flush()
 end
@@ -413,7 +419,7 @@ end
 local function output_result(item)
   if cyl.json or cyl.list then return end
   local label = item.status == 'passed' and '[PASS] ' or
-    item.status == 'failed' and '[FAIL] ' or '[SKIP] '
+      item.status == 'failed' and '[FAIL] ' or '[SKIP] '
   if cyl.quiet and not cyl.verbose and item.status == 'passed' then
     local dot = (cyl.utf8term and colors.green ~= '') and QUIET_DOT or ' o '
     io.write(colors.green, dot, colors.reset)
@@ -431,14 +437,22 @@ local function output_result(item)
 end
 
 local function record_result(name, status, duration, reason, err)
-  local item = { name = name, status = status, duration = duration or 0,
-    reason = reason, error = err }
+  local item = {
+    name = name,
+    status = status,
+    duration = duration or 0,
+    reason = reason,
+    error = err
+  }
   results[#results + 1] = item
-  if status == 'passed' then total_successes = total_successes + 1
+  if status == 'passed' then
+    total_successes = total_successes + 1
   elseif status == 'failed' then
     total_failures = total_failures + 1
     if cyl.fail_fast or cyl.stop_on_fail then abort_run = true end
-  else total_skipped = total_skipped + 1 end
+  else
+    total_skipped = total_skipped + 1
+  end
   output_result(item)
   return item
 end
@@ -463,7 +477,7 @@ local function run_test(test, skip_reason)
   local errors, setup_ok = {}, true
   for _, group in ipairs(test.before_groups) do
     for _, hook in ipairs(group) do
-      local hook_errors = run_hooks({hook}, test.name)
+      local hook_errors = run_hooks({ hook }, test.name)
       if #hook_errors > 0 then
         for _, err in ipairs(hook_errors) do errors[#errors + 1] = err end
         setup_ok = false
@@ -475,8 +489,11 @@ local function run_test(test, skip_reason)
 
   if setup_ok then
     local ok, err
-    if cyl.show_traceback then ok, err = xpcall(test.func, error_handler)
-    else ok, err = pcall(test.func) end
+    if cyl.show_traceback then
+      ok, err = xpcall(test.func, error_handler)
+    else
+      ok, err = pcall(test.func)
+    end
     if not ok then errors[#errors + 1] = tostring(err) end
   end
 
@@ -485,9 +502,12 @@ local function run_test(test, skip_reason)
     for _, err in ipairs(group_errors) do errors[#errors + 1] = err end
   end
   local duration = cyl.seconds() - started
-  if #errors == 0 then record_result(fullname, 'passed', duration)
-  else record_result(fullname, 'failed', duration, nil,
-    table.concat(errors, '\n--- additional failure ---\n')) end
+  if #errors == 0 then
+    record_result(fullname, 'passed', duration)
+  else
+    record_result(fullname, 'failed', duration, nil,
+      table.concat(errors, '\n--- additional failure ---\n'))
+  end
 end
 
 local function copy_children(suite)
@@ -506,7 +526,9 @@ local function has_runnable(suite, selection)
   for _, child in ipairs(suite.children) do
     if child.func then
       if selection[child] == 'run' then return true end
-    elseif has_runnable(child, selection) then return true end
+    elseif has_runnable(child, selection) then
+      return true
+    end
   end
   return false
 end
@@ -515,8 +537,11 @@ local function record_descendant_skips(suite, selection, reason)
   for _, child in ipairs(suite.children) do
     if child.func then
       local status = selection[child]
-      if status == 'run' then record_result(test_full_name(child), 'skipped', 0, reason)
-      elseif status == 'skip' then record_result(test_full_name(child), 'skipped', 0, child.reason) end
+      if status == 'run' then
+        record_result(test_full_name(child), 'skipped', 0, reason)
+      elseif status == 'skip' then
+        record_result(test_full_name(child), 'skipped', 0, child.reason)
+      end
     else
       record_descendant_skips(child, selection, reason)
     end
@@ -531,7 +556,7 @@ local function run_suite(suite, selection)
 
   local started = cyl.seconds()
   local passed_before, failed_before, skipped_before =
-    total_successes, total_failures, total_skipped
+      total_successes, total_failures, total_skipped
   local setup_errors = run_hooks(suite.before_all, suite.name)
   if #setup_errors > 0 then
     record_result(table.concat(suite_path(suite), ' | ') .. ' [before_all]',
@@ -557,8 +582,11 @@ local function run_suite(suite, selection)
         break
       elseif child.func then
         local status = selection[child]
-        if status == 'run' then run_test(child)
-        elseif status == 'skip' then run_test(child, child.reason) end
+        if status == 'run' then
+          run_test(child)
+        elseif status == 'skip' then
+          run_test(child, child.reason)
+        end
       elseif has_runnable(child, selection) then
         run_suite(child, selection)
       else
@@ -592,14 +620,20 @@ local function collect_selection()
         local matches = true
         if cyl.filter and cyl.filter ~= '' then
           local ok, result = pcall(string.match, fullname, cyl.filter)
-          if not ok then filter_error = tostring(result); return end
+          if not ok then
+            filter_error = tostring(result); return
+          end
           matches = result ~= nil
         end
         if matches then
           ordered[#ordered + 1] = child
-          if child.skip then selection[child] = 'skip'
-          elseif focused_count > 0 and not child.only then selection[child] = 'skip'
-          else selection[child] = 'run' end
+          if child.skip then
+            selection[child] = 'skip'
+          elseif focused_count > 0 and not child.only then
+            selection[child] = 'skip'
+          else
+            selection[child] = 'run'
+          end
         end
       else
         visit(child)
@@ -619,12 +653,17 @@ local function list_tests(selection, elapsed)
         local status = selection[child]
         if status then
           local reason
-          if child.skip then reason = child.reason
+          if child.skip then
+            reason = child.reason
           elseif focused_count > 0 and not child.only then
             reason = 'not focused because another test uses it.only()'
           end
-          results[#results + 1] = { name = test_full_name(child), status = 'listed',
-            duration = 0, reason = reason }
+          results[#results + 1] = {
+            name = test_full_name(child),
+            status = 'listed',
+            duration = 0,
+            reason = reason
+          }
           listed_count = listed_count + 1
         end
       else
@@ -633,7 +672,8 @@ local function list_tests(selection, elapsed)
     end
   end
   visit(root_suite)
-  if cyl.json then json_report(true, elapsed)
+  if cyl.json then
+    json_report(true, elapsed)
   else
     for _, item in ipairs(results) do
       if item.status == 'listed' then
@@ -682,7 +722,8 @@ function cyl.report()
   end
   run_suite(root_suite, selection)
   local elapsed = cyl.seconds() - started
-  if cyl.json then json_report(false, elapsed)
+  if cyl.json then
+    json_report(false, elapsed)
   else
     io.write(colors.green, total_successes, colors.reset, ' passed / ',
       colors.yellow, total_skipped, colors.reset, ' skipped / ',
@@ -902,7 +943,7 @@ function expect.equal(v1, v2)
   if not ok then
     if type(v1) == 'table' and type(v2) == 'table' then
       err = err .. '\n  expected table: ' .. format_argument(v2, {}) ..
-        '\n  actual table:   ' .. format_argument(v1, {})
+          '\n  actual table:   ' .. format_argument(v1, {})
     end
     error(err, 2)
   end
@@ -954,7 +995,9 @@ local function class_inherits(candidate, expected, seen)
   if type(parent) == 'table' and class_inherits(parent, expected, seen) then return true end
   local index = rawget(candidate, '__index')
   if type(index) == 'table' and index ~= candidate and
-      class_inherits(index, expected, seen) then return true end
+      class_inherits(index, expected, seen) then
+    return true
+  end
   return false
 end
 
@@ -1141,7 +1184,8 @@ function expect.not_subset(t, key, value)
       'expected table[%s] to NOT equal %s, but it does',
       expect.tohstring(key), expect.tohstring(value)), 2)
   end
-end 
+end
+
 -- ---------------------------------------------------------------------------
 -- Mocking (Moq-style)
 -- ---------------------------------------------------------------------------
@@ -1286,7 +1330,7 @@ local function make_setup_builder(mock_state, name, initial_args)
   local entry = {
     name = name,
     args = initial_args, -- nil means any args
-    returns = nil,        -- packed return values
+    returns = nil,       -- packed return values
     throws = nil,
     calls_fn = nil,
     has_return = false,
@@ -1297,6 +1341,7 @@ local function make_setup_builder(mock_state, name, initial_args)
     entry.args = pack_args(...)
     return self
   end
+
   function builder:returns(...)
     entry.returns = pack_args(...)
     entry.has_return = true
@@ -1304,12 +1349,14 @@ local function make_setup_builder(mock_state, name, initial_args)
     entry.calls_fn = nil
     return self
   end
+
   function builder:throws(message)
     entry.throws = message or 'mock error'
     entry.has_return = false
     entry.calls_fn = nil
     return self
   end
+
   ---Call a function when the setup matches. Its return values are returned.
   function builder:calls(fn)
     if type(fn) ~= 'function' then error('setup:calls: fn must be a function', 2) end
@@ -1318,10 +1365,12 @@ local function make_setup_builder(mock_state, name, initial_args)
     entry.throws = nil
     return self
   end
+
   ---Alias for returns with no values (explicit nil/empty return).
   function builder:returns_nil()
     return self:returns(nil)
   end
+
   return builder
 end
 
@@ -1362,6 +1411,7 @@ local function make_verify_builder(mock_state, name, initial_args)
     state.args = pack_args(...)
     return self
   end
+
   function builder:called(n)
     local actual = get_count()
     if n == nil then
@@ -1380,9 +1430,13 @@ local function make_verify_builder(mock_state, name, initial_args)
     end
     return self
   end
+
   function builder:times(n) return self:called(n) end
+
   function builder:once() return self:called(1) end
+
   function builder:never() return self:called(0) end
+
   function builder:at_least(n)
     if type(n) ~= 'number' or n < 0 or n ~= math.floor(n) then
       error('verify:at_least: n must be a non-negative integer', 2)
@@ -1394,6 +1448,7 @@ local function make_verify_builder(mock_state, name, initial_args)
     end
     return self
   end
+
   function builder:at_most(n)
     if type(n) ~= 'number' or n < 0 or n ~= math.floor(n) then
       error('verify:at_most: n must be a non-negative integer', 2)
@@ -1405,6 +1460,7 @@ local function make_verify_builder(mock_state, name, initial_args)
     end
     return self
   end
+
   return builder
 end
 
@@ -1536,6 +1592,7 @@ function cyl.mock(name)
 
   return controller
 end
+
 return cyl
 
 --[[
