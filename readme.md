@@ -1,11 +1,18 @@
 ## Check Your Lua Quick Reference
 
-**Latest version: 1.3.0** · Supports Lua 5.1–5.4 and LuaJIT · No dependencies
+**Latest version: 1.4.0** · Supports Lua 5.1–5.4 and LuaJIT · No dependencies
 
 [Read the Full Guide](https://learn-lua-with-tests.vercel.app/check-your-lua/overview/) · [Quick Reference](https://learn-lua-with-tests.vercel.app/reference/quick-reference/)
 
 [Check Your Lua](https://github.com/Sieep-Coding/Check-Your-Lua/) is a single-file Lua unit testing framework. Portable and easy to run. Available on [Luarocks.](https://learn-lua-with-tests.vercel.app/getting-started-with-lua/setup-check-your-lua/)
 
+
+## What's New in 1.4.0
+
+* **Moq-style mocking:** `cyl.mock()` creates mock objects with `setup(...):returns(...)`, `throws(...)`, `calls(...)`, and `verify(...)` for call assertions.
+* **Argument matchers:** `cyl.is.any()`, `cyl.is.value()`, `cyl.is.match()`, `cyl.is.contains()`, `cyl.is.nil_value()`, and `cyl.is.not_()` for flexible setup/verification.
+* **Call inspection:** `mock:calls(name)`, `mock:reset_calls()`, `mock:reset()`, and `mock:verify_no_other_calls()`.
+* Existing test, assertion, and runner APIs remain compatible.
 
 ## What's New in 1.3.0
 
@@ -125,6 +132,38 @@ it.only("critical regression", function() expect.truthy(fix_is_present()) end)
 ```
 
 ---
+
+## Mocking (Moq-style)
+
+Use `cyl.mock(name?)` to create a mock controller. Call methods on `mock.object`; configure behavior with `mock:setup(...)`; assert interactions with `mock:verify(...)`.
+
+```lua
+local m = cyl.mock('userRepo')
+
+m:setup('find', 42):returns({id = 42, name = 'Ada'})
+m:setup('save', cyl.is.any('table')):returns(true)
+m:setup('delete'):throws('not allowed')
+m:setup('compute', 3):calls(function(n) return n * n end)
+
+local user = m.object.find(42)
+expect.equal(user.name, 'Ada')
+expect.truthy(m.object.save({id = 42}))
+expect.equal(m.object.compute(3), 9)
+expect.raises(function() m.object:delete() end, 'not allowed')
+
+m:verify('find', 42):once()
+m:verify('save', cyl.is.match(function(v) return v.id == 42 end)):called(1)
+m:verify('missing'):never()
+```
+
+Notes:
+- `setup(name, ...)` constrains arguments; omit args to match any call. Use `:with(...)` to specify/override expected arguments.
+- The last matching setup wins.
+- Method-style calls like `obj:save(x)` are recorded as `save(x)` (the self argument is stripped when it is the mock object).
+- `returns(...)` can return multiple values. `throws(message)` raises. `calls(fn)` delegates to a function.
+- `verify(name, ...)` defaults to "any arguments" unless arguments/matchers are given. Chain `:once()`, `:never()`, `:called(n)`, `:times(n)`, `:at_least(n)`, `:at_most(n)`.
+- `cyl.is` matchers: `any(type?)`, `value(expected)`, `match(predicate, label?)`, `contains(text)`, `nil_value()`, `not_(expected)`.
+- Inspect/reset: `mock:calls(name?)`, `mock:reset_calls()`, `mock:reset()`, `mock:verify_no_other_calls(name?)`.
 
 ## Assertions Reference
 

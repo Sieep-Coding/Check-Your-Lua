@@ -178,7 +178,7 @@ do
     cyl.it('a "quoted" test', function() end)
   end)
   local output = capture_report(cyl)
-  assert(output:match('^%{"version":"1%.3%.0"'))
+  assert(output:match('^%{"version":"1%.4%.0"'))
   assert(output:find('"status":"passed"', 1, true))
   assert(output:find('"status":"skipped"', 1, true))
   assert(output:find('"duration":', 1, true))

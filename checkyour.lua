@@ -24,7 +24,7 @@ USAGE:
 ]]
 
 
-local VERSION = "1.3.0"
+local VERSION = "1.4.0"
 
 local ESC = string.char(27)
 local color_codes = {
@@ -1099,6 +1099,401 @@ function expect.length(v, n)
   end
 end
 
+
+-- ---------------------------------------------------------------------------
+-- Mocking (Moq-style)
+-- ---------------------------------------------------------------------------
+
+local function pack_args(...)
+  return { n = select('#', ...), ... }
+end
+
+local function unpack_args(t)
+  local u = table.unpack or unpack
+  return u(t, 1, t.n)
+end
+
+local function normalize_mock_args(mock_obj, args)
+  -- Strip self when called as obj:method(...)
+  if args.n >= 1 and args[1] == mock_obj then
+    local out = { n = args.n - 1 }
+    for i = 2, args.n do out[i - 1] = args[i] end
+    return out
+  end
+  return args
+end
+
+local function is_matcher(v)
+  return type(v) == 'table' and type(v.__cyl_match) == 'function'
+end
+
+local function match_arg(expected, actual)
+  if is_matcher(expected) then
+    return expected:__cyl_match(actual)
+  end
+  local ok = expect.strict_eq(actual, expected)
+  return ok
+end
+
+local function args_match(expected_args, actual_args)
+  if expected_args == nil then return true end -- any args
+  if expected_args.n ~= actual_args.n then return false end
+  for i = 1, expected_args.n do
+    if not match_arg(expected_args[i], actual_args[i]) then return false end
+  end
+  return true
+end
+
+local function format_call_args(args)
+  local parts = {}
+  for i = 1, args.n do parts[i] = format_argument(args[i], {}) end
+  return '(' .. table.concat(parts, ', ') .. ')'
+end
+
+local is_api = {}
+cyl.is = is_api
+
+---Match any value, optionally requiring a Lua type.
+---@param type_name string|nil
+---@return table
+function is_api.any(type_name)
+  if type_name ~= nil and type(type_name) ~= 'string' then
+    error('cyl.is.any: type name must be a string or nil', 2)
+  end
+  return {
+    __cyl_matcher = true,
+    __name = type_name and ('any(' .. type_name .. ')') or 'any',
+    __cyl_match = function(_, actual)
+      if type_name == nil then return true end
+      return type(actual) == type_name
+    end,
+  }
+end
+
+---Match values for which predicate(value) returns truthy.
+---@param predicate function
+---@param label string|nil
+---@return table
+function is_api.match(predicate, label)
+  if type(predicate) ~= 'function' then
+    error('cyl.is.match: predicate must be a function', 2)
+  end
+  return {
+    __cyl_matcher = true,
+    __name = label or 'match(predicate)',
+    __cyl_match = function(_, actual)
+      local ok, result = pcall(predicate, actual)
+      return ok and result and true or false
+    end,
+  }
+end
+
+---Match a value by deep structural equality (same as expect.equal).
+---@param expected any
+---@return table
+function is_api.value(expected)
+  return {
+    __cyl_matcher = true,
+    __name = 'value(' .. format_argument(expected, {}) .. ')',
+    __cyl_match = function(_, actual)
+      return (expect.strict_eq(actual, expected))
+    end,
+  }
+end
+
+---Match a string containing the given plain substring.
+---@param text string
+---@return table
+function is_api.contains(text)
+  if type(text) ~= 'string' then
+    error('cyl.is.contains: text must be a string', 2)
+  end
+  return {
+    __cyl_matcher = true,
+    __name = 'contains(' .. string.format('%q', text) .. ')',
+    __cyl_match = function(_, actual)
+      return type(actual) == 'string' and actual:find(text, 1, true) ~= nil
+    end,
+  }
+end
+
+---Match nil.
+---@return table
+function is_api.nil_value()
+  return {
+    __cyl_matcher = true,
+    __name = 'nil',
+    __cyl_match = function(_, actual) return actual == nil end,
+  }
+end
+
+---Negate a matcher or deep-equal value.
+---@param expected any
+---@return table
+function is_api.not_(expected)
+  return {
+    __cyl_matcher = true,
+    __name = 'not(' .. (is_matcher(expected) and (expected.__name or 'matcher') or format_argument(expected, {})) .. ')',
+    __cyl_match = function(_, actual)
+      return not match_arg(expected, actual)
+    end,
+  }
+end
+
+local function make_setup_builder(mock_state, name, initial_args)
+  local entry = {
+    name = name,
+    args = initial_args, -- nil means any args
+    returns = nil,        -- packed return values
+    throws = nil,
+    calls_fn = nil,
+    has_return = false,
+  }
+  mock_state.setups[#mock_state.setups + 1] = entry
+  local builder = {}
+  function builder:with(...)
+    entry.args = pack_args(...)
+    return self
+  end
+  function builder:returns(...)
+    entry.returns = pack_args(...)
+    entry.has_return = true
+    entry.throws = nil
+    entry.calls_fn = nil
+    return self
+  end
+  function builder:throws(message)
+    entry.throws = message or 'mock error'
+    entry.has_return = false
+    entry.calls_fn = nil
+    return self
+  end
+  ---Call a function when the setup matches. Its return values are returned.
+  function builder:calls(fn)
+    if type(fn) ~= 'function' then error('setup:calls: fn must be a function', 2) end
+    entry.calls_fn = fn
+    entry.has_return = false
+    entry.throws = nil
+    return self
+  end
+  ---Alias for returns with no values (explicit nil/empty return).
+  function builder:returns_nil()
+    return self:returns(nil)
+  end
+  return builder
+end
+
+local function find_setup(mock_state, name, args)
+  for i = #mock_state.setups, 1, -1 do
+    local s = mock_state.setups[i]
+    if s.name == name and args_match(s.args, args) then
+      return s
+    end
+  end
+  return nil
+end
+
+local function count_calls(mock_state, name, expected_args)
+  local count = 0
+  for _, call in ipairs(mock_state.calls) do
+    if call.name == name and args_match(expected_args, call.args) then
+      count = count + 1
+    end
+  end
+  return count
+end
+
+local function make_verify_builder(mock_state, name, initial_args)
+  local state = { name = name, args = initial_args }
+  local builder = {}
+  local function get_count()
+    return count_calls(mock_state, state.name, state.args)
+  end
+  local function arg_desc()
+    if state.args == nil then return 'any arguments' end
+    return 'arguments ' .. format_call_args(state.args)
+  end
+  local function fail(msg)
+    error(msg, 3)
+  end
+  function builder:with(...)
+    state.args = pack_args(...)
+    return self
+  end
+  function builder:called(n)
+    local actual = get_count()
+    if n == nil then
+      if actual < 1 then
+        fail(string.format('expected %s to be called with %s, but it was never called',
+          tostring(state.name), arg_desc()))
+      end
+      return self
+    end
+    if type(n) ~= 'number' or n < 0 or n ~= math.floor(n) then
+      error('verify:called: n must be a non-negative integer', 2)
+    end
+    if actual ~= n then
+      fail(string.format('expected %s to be called %d time(s) with %s, got %d',
+        tostring(state.name), n, arg_desc(), actual))
+    end
+    return self
+  end
+  function builder:times(n) return self:called(n) end
+  function builder:once() return self:called(1) end
+  function builder:never() return self:called(0) end
+  function builder:at_least(n)
+    if type(n) ~= 'number' or n < 0 or n ~= math.floor(n) then
+      error('verify:at_least: n must be a non-negative integer', 2)
+    end
+    local actual = get_count()
+    if actual < n then
+      fail(string.format('expected %s to be called at least %d time(s) with %s, got %d',
+        tostring(state.name), n, arg_desc(), actual))
+    end
+    return self
+  end
+  function builder:at_most(n)
+    if type(n) ~= 'number' or n < 0 or n ~= math.floor(n) then
+      error('verify:at_most: n must be a non-negative integer', 2)
+    end
+    local actual = get_count()
+    if actual > n then
+      fail(string.format('expected %s to be called at most %d time(s) with %s, got %d',
+        tostring(state.name), n, arg_desc(), actual))
+    end
+    return self
+  end
+  return builder
+end
+
+---Create a Moq-style mock controller.
+---The mock's `object` is a proxy table whose method/function calls are recorded.
+---Method calls made as `obj:name(...)` have the self argument stripped automatically.
+---@param name string|nil optional label used in messages
+---@return table
+function cyl.mock(name)
+  local state = {
+    name = name or 'mock',
+    calls = {},
+    setups = {},
+  }
+
+  local proxy = {}
+  local controller = {
+    object = proxy,
+    _state = state,
+  }
+
+  local function record_and_dispatch(method_name, raw_args)
+    local args = normalize_mock_args(proxy, raw_args)
+    state.calls[#state.calls + 1] = {
+      name = method_name,
+      args = args,
+      raw_args = raw_args,
+    }
+    local setup = find_setup(state, method_name, args)
+    if not setup then return nil end
+    if setup.throws ~= nil then
+      error(tostring(setup.throws), 0)
+    end
+    if setup.calls_fn then
+      return setup.calls_fn(unpack_args(args))
+    end
+    if setup.has_return then
+      return unpack_args(setup.returns)
+    end
+    return nil
+  end
+
+  setmetatable(proxy, {
+    __index = function(_, key)
+      -- Return a callable that records calls for this key.
+      local fn = function(...)
+        return record_and_dispatch(key, pack_args(...))
+      end
+      -- Cache the function for identity stability (useful for callbacks).
+      rawset(proxy, key, fn)
+      return fn
+    end,
+    __tostring = function()
+      return '<mock:' .. tostring(state.name) .. '>'
+    end,
+  })
+
+  ---Setup an expectation for a named call.
+  ---If extra arguments are passed, they are treated as expected arguments.
+  ---Use :with(...) for explicit argument matching, including zero-arg matching.
+  function controller:setup(method_name, ...)
+    if type(method_name) ~= 'string' then
+      error('mock:setup: method name must be a string', 2)
+    end
+    local n = select('#', ...)
+    local initial_args = nil
+    if n > 0 then initial_args = pack_args(...) end
+    return make_setup_builder(state, method_name, initial_args)
+  end
+
+  ---Verify calls made to a named method.
+  ---If extra arguments are passed, they are treated as expected arguments.
+  ---Without argument constraints, verification matches calls with any arguments.
+  function controller:verify(method_name, ...)
+    if type(method_name) ~= 'string' then
+      error('mock:verify: method name must be a string', 2)
+    end
+    local n = select('#', ...)
+    local initial_args = nil
+    if n > 0 then initial_args = pack_args(...) end
+    return make_verify_builder(state, method_name, initial_args)
+  end
+
+  ---Return recorded calls. Optionally filter by method name.
+  function controller:calls(method_name)
+    if method_name == nil then return copy_array(state.calls) end
+    if type(method_name) ~= 'string' then
+      error('mock:calls: method name must be a string or nil', 2)
+    end
+    local out = {}
+    for _, call in ipairs(state.calls) do
+      if call.name == method_name then out[#out + 1] = call end
+    end
+    return out
+  end
+
+  ---Clear recorded calls (keeps setups).
+  function controller:reset_calls()
+    state.calls = {}
+    return self
+  end
+
+  ---Clear setups and recorded calls.
+  function controller:reset()
+    state.calls = {}
+    state.setups = {}
+    return self
+  end
+
+  ---Assert that no calls were made, or no calls were made to the given method.
+  function controller:verify_no_other_calls(method_name)
+    if method_name ~= nil then
+      if type(method_name) ~= 'string' then
+        error('mock:verify_no_other_calls: method name must be a string or nil', 2)
+      end
+      local n = #self:calls(method_name)
+      if n ~= 0 then
+        error(string.format('expected no calls to %s, got %d', method_name, n), 2)
+      end
+      return self
+    end
+    if #state.calls ~= 0 then
+      local names = {}
+      for _, c in ipairs(state.calls) do names[#names + 1] = c.name .. format_call_args(c.args) end
+      error('expected no calls, got: ' .. table.concat(names, ', '), 2)
+    end
+    return self
+  end
+
+  return controller
+end
 return cyl
 
 --[[

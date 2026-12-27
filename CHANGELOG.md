@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0 - 2026-12-26
+
+- Add Moq-style mocking with `cyl.mock()`, including setup/returns/throws/calls, call verification, argument matchers (`cyl.is.*`), call inspection, and reset helpers.
+
 ## 1.3.0 - 2026-12-21
 
 - Add once-per-suite `before_all()` and `after_all()` hooks with nested ordering and cleanup after setup failures.
